@@ -6,7 +6,9 @@ import pytest
 import torch
 from shelves import build
 
-from woodtorch import Suitability, instructions_html
+from woodtorch import Suitability, Table
+from woodtorch.guides import make_cards
+from woodtorch.project import CutStep
 
 
 @pytest.fixture(scope="module")
@@ -50,14 +52,54 @@ def test_every_joint_is_good(shelves):
         assert connection.advice.worst is Suitability.GOOD, f"{connection.a}: {connection.advice}"
 
 
-def test_instructions_have_a_drawing_for_every_step(shelves):
-    page = instructions_html(shelves)
-    steps = page.split('<section class="step">')[1:]
-    assert len(steps) == len(shelves.steps) == 16
-    assert all("<svg" in step for step in steps)
-    assert "12 &times; wood screw, 4 &times; 35 mm" in page
-    assert "8 &times; wood screw, 4 &times; 50 mm" in page
-    assert "Measure 700 mm from the end" in steps[0]
-    assert "&times;2" in steps[0]
-    assert "160 mm from the bottom end, 20 mm in from the front edge" in steps[8]
-    assert "&times;2, mirrored" in steps[8]
+@pytest.fixture(scope="module")
+def cards(shelves):
+    return [card for _, card in make_cards(shelves)]
+
+
+def test_pieces_are_cut_just_before_they_are_needed(shelves):
+    names = [
+        step.name if isinstance(step, CutStep) else "join" for _, step in shelves.build_order()
+    ]
+    assert names == [
+        "upright leg", "lower rail", "top block", "join",
+        None, "sloping leg", "join",
+        "lower shelf", "join",
+        "upper rail", "join",
+        "upper shelf", "join",
+    ]
+
+
+def test_every_operation_follows_its_pattern(cards):
+    cut = ["Measure", "Draw", "Hold it", "Saw"]
+    screw = ["Mark", "Drill", "Screw"]
+    for card in cards:
+        names = [action.name for action in card.actions]
+        if card.title.startswith("Join"):
+            glue = ["Glue", "Press"] if "Glue" in names else []
+            expected = ["Line up", *glue, *screw]
+        else:
+            expected = cut
+        assert names == [*expected, *(["Repeat"] if card.badge else []), "Check"], card.title
+
+
+def test_measurements_are_given_from_edges_you_can_reach(cards):
+    captions = {a.name: a.caption for a in cards[3].actions}
+    assert "B is 140 mm from the bottom" in captions["Line up"]
+    assert "160 mm from the bottom end and 20 mm from the front edge" in captions["Mark"]
+
+
+def test_tight_spaces_are_noticed(cards):
+    screwing = next(a for a in cards[-1].actions if a.name == "Screw")
+    assert "Only 230 mm of space above" in screwing.caption
+
+
+def test_big_work_goes_on_the_floor(cards):
+    assert cards[3].place == "On the folding workbench"
+    assert cards[-1].place == "On the floor"
+
+
+def test_a_table_needs_clamps():
+    cards = [card for _, card in make_cards(build(bench=Table()))]
+    assert cards[0].place == "On the sturdy table"
+    assert "clamp" in [tool.name for tool in cards[0].tools]

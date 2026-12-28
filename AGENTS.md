@@ -18,7 +18,7 @@ don't code, so keep the API explicit and predictable.
 Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` (straight and angled
 through cuts), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
 touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
-and `save_instructions` (a printable web page). Not started: detecting boards
+and `save_instructions` (a picture-led booklet). Not started: detecting boards
 that pass through each other, screws that collide, and CAD export. Update this
 section as that changes.
 
@@ -37,8 +37,33 @@ needs.
   depends on the grain of the surfaces being joined: glue is strong between
   long-grain surfaces and weak on end grain.
 
-- **Project:** the ordered list of cuts and joins. The instructions are this list,
-  with a drawing for each step.
+- **Project:** the list of cuts and joins. `build_order` moves each cut to just
+  before its piece is needed.
+- **Workbench:** a tool like any other. It decides where work is done and how it is
+  held: a folding bench grips the wood, and a table needs clamps.
+
+## Instructions
+
+These are where WoodTorch should shine. Think of LEGO booklets: lots of pictures,
+few words, one small action at a time.
+
+- Every operation has a `Guide` in `guides.py`, which always goes: get, prepare,
+  perform, repeat, check. New operations need their own guide, or a `Method` for a
+  new way of joining. Don't write steps by hand.
+- Every tool has its own CAD model, a STEP file in `src/woodtorch/models`. The
+  origin is the point that does the work. For a brand's tool, subclass the general
+  one and set `cad`.
+- Models are built by `scripts/make_tool_models.py`. It also saves the triangles
+  used for drawing, so that users don't need the CAD library.
+- Steps must be physically possible. For example, glue can't be spread between two
+  parts that are already fixed.
+- The art style is **Andy's Pencil**: a sketch by a clever friend. Only wood is
+  coloured in, tools stay as pencil drawings, and red means "do this now". Clarity
+  comes first: lines may wobble, but never enough to look inaccurate.
+- Handwriting is for titles and short captions. Safety notes, longer advice and
+  measurements in captions stay in plain type, so that nothing is misread.
+- Page styles are in `booklet.css`. Picture colours are at the top of `guides.py`
+  and `render.py`. The font, Caveat, is in `fonts` with its licence.
 
 Seen from the front, x runs left to right, y front to back and z upwards.
 

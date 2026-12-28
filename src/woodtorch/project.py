@@ -12,7 +12,7 @@ from woodtorch._tensors import Number, require
 from woodtorch.board import Board
 from woodtorch.connections import Advice, Glue, Joint, Screw, combine_glue_and_screws
 from woodtorch.placement import PlacedBoard, contacts
-from woodtorch.tools import TenonSaw
+from woodtorch.tools import TenonSaw, Toolbox
 
 Point = Sequence[Number]
 
@@ -42,9 +42,11 @@ class Mirror:
 class CutStep:
     """Cut the same piece ``times`` times. ``name`` is ``None`` for waste."""
 
+    saw: TenonSaw
     stock: str
     board: Board
     piece: Board
+    offcut: Board  # What is left after the last of the cuts.
     name: str | None
     times: int
 
@@ -69,27 +71,44 @@ class Connection:
 
 @dataclass(frozen=True, eq=False)
 class JoinStep:
-    """Join two parts. In a mirrored block there are two connections, one per side."""
+    """Join a part to one or more others at once.
 
-    connections: tuple[Connection, ...]
+    ``sides`` has one group of connections, or two in a mirrored block.
+    """
+
+    sides: tuple[tuple[Connection, ...], ...]
     mirror: Mirror | None
     note: str
+    section: str
+
+    @property
+    def connections(self) -> tuple[Connection, ...]:
+        return tuple(connection for side in self.sides for connection in side)
 
 
 class Project:
-    """A list of steps, recorded in the order you would do them.
+    """A list of steps.
+
+    Record joins in the order you would do them. Cuts can be recorded at any time:
+    ``build_order`` moves each one to just before its piece is needed.
 
     Seen from the front, x runs from left to right, y from front to back and z
     upwards.
     """
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, toolbox: Toolbox | None = None) -> None:
         self.name = name
+        self.toolbox = toolbox or Toolbox()
         self.stock: dict[str, Board] = {}
         self.parts: dict[str, PlacedBoard] = {}
         self.steps: list[CutStep | JoinStep] = []
         self._stock_of: dict[Board, str] = {}
         self._mirror: Mirror | None = None
+        self._section = ""
+
+    def section(self, title: str) -> None:
+        """Start a new part of the build, such as "Make the frames"."""
+        self._section = title
 
     def add_stock(self, name: str, board: Board) -> Board:
         """Add a board to the shopping list and return it."""
@@ -130,7 +149,7 @@ class Project:
         for _ in range(times - 1):
             _, offcut = saw.cut(offcut, at, angle)
         self._stock_of[offcut] = stock
-        self.steps.append(CutStep(stock, board, piece, name, times))
+        self.steps.append(CutStep(saw, stock, board, piece, offcut, name, times))
         return piece, offcut
 
     @contextmanager
@@ -173,8 +192,8 @@ class Project:
 
     def join(
         self,
-        a: str,
-        b: str,
+        a: str | Sequence[str],
+        b: str | Sequence[str],
         *,
         glue: Glue | None = None,
         screw: Screw | None = None,
@@ -183,22 +202,68 @@ class Project:
     ) -> None:
         """Join two parts where they touch.
 
-        Screws go through ``a`` into ``b`` at each point in ``at``.
+        Screws go through ``a`` into ``b`` at each point in ``at``. Give a list for
+        either ``a`` or ``b`` to join one part to several others in the same step.
+        Glue needs this, because it can't be spread between parts already in place.
         """
+        tops, unders = ([x] if isinstance(x, str) else list(x) for x in (a, b))
+        if not tops or not unders or min(len(tops), len(unders)) != 1:
+            raise ValueError("Join one part to one or more others")
         if (screw is None) != (len(at) == 0):
             raise ValueError("Give both a screw and the points where screws go, or neither")
         if glue is None and screw is None:
             raise ValueError("Choose glue, screws or both")
         mirror = self._mirror
-        connections = [self._connect(a, b, glue, screw, at)]
+        sides = [self._connect_all(tops, unders, glue, screw, at)]
         if mirror is not None:
-            if not (mirror.applies_to(a) or mirror.applies_to(b)):
+            if not any(mirror.applies_to(name) for name in (*tops, *unders)):
                 raise ValueError(f"Neither part is on the {mirror.side} side, so nothing is mirrored")
+            twins = ([mirror.rename(name) for name in names] for names in (tops, unders))
             points = [mirror.reflect(point) for point in at]
-            connections.append(
-                self._connect(mirror.rename(a), mirror.rename(b), glue, screw, points)
-            )
-        self.steps.append(JoinStep(tuple(connections), mirror, note))
+            sides.append(self._connect_all(*twins, glue, screw, points))
+        if glue is not None:
+            for side in sides:
+                self._check_glue_can_be_spread(side)
+        self.steps.append(JoinStep(tuple(sides), mirror, note, self._section))
+
+    def _connect_all(self, tops, unders, glue, screw, points) -> tuple[Connection, ...]:
+        pairs = [(a, b) for a in tops for b in unders]
+        if len(pairs) == 1:
+            return (self._connect(*pairs[0], glue, screw, points),)
+        # Give each screw to the pair of parts that it passes through.
+        chosen: dict[tuple[str, str], list[Point]] = {pair: [] for pair in pairs}
+        for point in points:
+            for pair in pairs:
+                (joint,) = self._connect(*pair, None, screw, [point]).joints
+                if screw.crosses(joint):
+                    chosen[pair].append(point)
+                    break
+            else:
+                raise ValueError("A screw misses every place where these parts meet")
+        for (a, b), own in chosen.items():
+            if glue is None and not own:
+                raise ValueError(f"No screw joins {a!r} to {b!r}")
+        return tuple(
+            self._connect(a, b, glue, screw if own else None, own)
+            for (a, b), own in chosen.items()
+        )
+
+    def _check_glue_can_be_spread(self, side: tuple[Connection, ...]) -> None:
+        """Glue needs a loose part, so that the faces can be reached."""
+        links = [(c.a, c.b) for step in self.joins for c in step.connections]
+        for connection in side:
+            found, waiting = set(), [connection.a]
+            while waiting:
+                name = waiting.pop()
+                found.add(name)
+                waiting += [y for x, y in links if x == name and y not in found]
+                waiting += [x for x, y in links if y == name and x not in found]
+            if connection.b in found:
+                raise ValueError(
+                    f"{connection.a!r} and {connection.b!r} are already held in place, so glue "
+                    "can't be spread between them. Join them in the same step as the parts that "
+                    "hold them, by giving a list"
+                )
 
     def _connect(self, a, b, glue, screw, points) -> Connection:
         for name in (a, b):
@@ -228,6 +293,34 @@ class Project:
     @property
     def joins(self) -> list[JoinStep]:
         return [step for step in self.steps if isinstance(step, JoinStep)]
+
+    def build_order(self) -> list[tuple[str, CutStep | JoinStep]]:
+        """Every step with its section, cutting each piece only when it is needed.
+
+        Boards are cut from one end to the other, so needing a piece also brings
+        forward any earlier cuts in the same board.
+        """
+        cut_that_made = {step.piece: step for step in self.cuts}
+        cut_that_left = {step.offcut: step for step in self.cuts}
+        order: list[tuple[str, CutStep | JoinStep]] = []
+        done: set[CutStep] = set()
+
+        def need(cut: CutStep, section: str) -> None:
+            if cut in done:
+                return
+            if cut.board in cut_that_left:
+                need(cut_that_left[cut.board], section)
+            done.add(cut)
+            order.append((section, cut))
+
+        for join in self.joins:
+            for connection in join.connections:
+                for name in (connection.a, connection.b):
+                    board = self.parts[name].board
+                    if board in cut_that_made:
+                        need(cut_that_made[board], join.section)
+            order.append((join.section, join))
+        return order
 
     def check(self) -> None:
         """Raise ``ValueError`` if pieces are missing, spare or never joined."""

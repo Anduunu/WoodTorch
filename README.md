@@ -8,8 +8,8 @@ agent do it for you. It aims to use simple joints, explain problems in plain
 English and give instructions you can follow at the bench.
 
 > **Status: early development.** You can cut boards, straight or at an angle,
-> join them with screws and glue, and produce illustrated step-by-step
-> instructions. CAD export is planned.
+> join them with screws and glue, and make a picture-led instruction booklet.
+> CAD export of finished designs is planned.
 
 ## The idea
 
@@ -45,8 +45,9 @@ This advice comes from workshop rules of thumb, not strength calculations.
 
 For everything WoodTorch can do so far, see
 [examples/shelves.py](examples/shelves.py). It designs a
-set of shelves and writes printable instructions, with a shopping list and a
-drawing for every step, to `output/shelves.html`:
+set of shelves and writes a printable booklet to `output/shelves.html`, with a
+picture for every small action. Pieces are cut only when they are needed. It takes
+under a minute:
 
 ```
 python examples/shelves.py

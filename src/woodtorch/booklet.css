@@ -1,0 +1,48 @@
+/* Styles for the instruction booklet. Picture colours are in guides.py and render.py.
+   Handwriting is for short things. Longer advice and safety notes stay in plain type. */
+:root{color-scheme:light;--paper:#faf6ec;--card:#fffdf8;--ink:#33302e;--soft:#6b635c;--line:#cfc5b4;--red:#c42a1a;
+--hand:"Caveat","Segoe Print","Bradley Hand",cursive}
+*{box-sizing:border-box}
+body{font:16px/1.4 system-ui,"Segoe UI",sans-serif;color:var(--ink);background:var(--paper);
+max-width:1040px;margin:0 auto;padding:24px 16px}
+h1,h2,h3{font-family:var(--hand);font-weight:600;line-height:1.1}
+h1{font-size:54px;margin:0 0 4px}h2{font-size:38px;margin:40px 0 12px}h3{margin:0;font-size:30px}
+svg text{font-family:var(--hand);font-weight:600}
+svg{max-width:100%;height:auto;display:block}
+.cover svg{width:100%;border-radius:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.small{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+.tile b{text-transform:capitalize}.tile p{margin:4px 0 0;font-size:14px}
+.safe{color:#a3210f}
+.section{border-bottom:3px solid var(--red);padding:0 0 6px}
+.step{border:1.5px solid var(--ink);border-radius:14px 10px 16px 9px;padding:14px;margin:18px 0}
+.head{display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap}
+.count{font:600 58px/1 var(--hand)}
+.badge{background:var(--red);color:#fff;border-radius:6px;padding:2px 10px;font-weight:700}
+.where{color:var(--soft);font-size:14px;margin-left:auto}
+.get{display:flex;flex-wrap:wrap;gap:8px;background:#f3ebda;border:1.5px dashed #b9a98d;
+border-radius:10px;padding:8px;margin-bottom:12px}
+.need{background:var(--card);border-radius:8px;padding:4px 8px;text-align:center;font-size:13px;width:124px}
+.need b{font-size:16px}.need.tool{background:var(--card)}
+.action{border-radius:10px;overflow:hidden;border:1px solid var(--line);break-inside:avoid}
+.action svg{width:100%}
+.action{background:var(--card)}
+.action p{margin:0;padding:8px 12px 12px;font:600 23px/1.15 var(--hand)}
+.size{font:700 17px/1 system-ui,"Segoe UI",sans-serif;white-space:nowrap}
+.verb{color:var(--red);margin-right:5px}
+.check{border:3px solid #2c8a4b}.check .verb{color:#1f7a3d}
+.check input{width:20px;height:20px;vertical-align:-4px;margin-right:6px}
+.warn{background:#fdeae6;border-radius:8px;padding:8px 12px;margin:0 0 12px}
+button{font:inherit;cursor:pointer;background:var(--card);border:1px solid #b9a98d;border-radius:8px;padding:6px 12px}
+button:hover{background:#f3ebda}
+.fold{padding:0;width:34px;height:34px;line-height:1}
+.fold::before{content:"\2212";font-size:22px;font-weight:700}
+.folded .fold::before{content:"+"}
+.folded .get,.folded .warn,.folded .action:not(.check){display:none}
+.folded .grid{grid-template-columns:minmax(0,480px);justify-content:center}
+.fold-all{margin:32px 0 0}
+@media print{button{display:none}.step.folded{break-before:auto;break-inside:avoid}.folded .grid{grid-template-columns:320px}
+body{max-width:none;padding:0;background:#fff}.step:not(.folded),.page,.section{break-before:page}
+.section+.step{break-before:avoid}
+.grid{grid-template-columns:repeat(3,1fr)}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}

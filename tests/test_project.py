@@ -84,6 +84,17 @@ def test_page_escapes_names():
     assert "<shelf>" not in page
 
 
+def test_steps_can_be_folded_to_their_last_picture():
+    page = instructions_html(small_project())
+    steps = page.split('<section class="step">')[1:]
+    assert all(step.count('class="fold"') == 1 for step in steps)
+    assert all(step.count('class="action check"') == 1 for step in steps)
+
+
+def test_the_same_project_gives_the_same_page():
+    assert instructions_html(small_project()) == instructions_html(small_project())
+
+
 def test_mistakes_are_explained():
     project = small_project()
     shelf = project.parts["shelf"].board
@@ -124,3 +135,39 @@ def test_longer_screw_is_not_suggested_when_it_would_come_out():
     advice = Screw(35, 4).join(upper, "bottom", lower, "top", at=(300, 45, 20)).advice
     assert advice.worst is Suitability.WEAK
     assert "add glue" in advice.fix
+
+
+def test_glue_cannot_be_spread_between_fixed_parts():
+    saw, glue = TenonSaw(0.5), Glue()
+
+    def project_with_two_rails():
+        project = Project("test")
+        for name, y in (("near", 0), ("far", 160)):
+            board = project.add_stock(name, Board(500, 40, 20, "pine"))
+            piece, _ = project.cut(saw, board, at=300, name=name)
+            project.place(name, piece, (0, y, 0))
+        for name, x in (("first", 0), ("second", 200)):
+            board = project.add_stock(name, Board(500, 40, 20, "pine"))
+            piece, _ = project.cut(saw, board, at=200, name=name)
+            project.place(name, piece, (x + 40, 0, 20), rotation("z", 90))
+        return project
+
+    project = project_with_two_rails()
+    project.join("first", ["near", "far"], glue=glue)
+    project.join("second", ["near", "far"], glue=glue)
+    project.check()
+
+    project = project_with_two_rails()
+    project.join("first", "near", glue=glue)
+    project.join("first", "far", glue=glue)
+    project.join("second", "near", glue=glue)
+    with pytest.raises(ValueError, match="already held in place"):
+        project.join("second", "far", glue=glue)
+
+
+def test_screws_are_shared_out_between_parts():
+    project = small_project()
+    joints = project.joins[0].connections
+    assert [len(c.screws) for c in joints] == [1, 1]
+    with pytest.raises(ValueError, match="misses"):
+        project.join("shelf", ["left rail", "right rail"], screw=Screw(50, 4), at=[(300, 100, 40)])

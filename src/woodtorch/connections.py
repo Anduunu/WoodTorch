@@ -189,6 +189,13 @@ class Screw:
     def diameter(self) -> Tensor:
         return self._diameter
 
+    @staticmethod
+    def crosses(joint: Joint) -> bool:
+        """Whether a screw passes through both of the faces it joins."""
+        point = torch.stack(torch.broadcast_tensors(*joint.params[:3]), dim=-1)
+        faces = (_face(part, name) for part, name in zip(joint.parts, joint.faces))
+        return all(bool((_edge_distance(face, point) > 0).all()) for face in faces)
+
     def join(
         self,
         a: PlacedBoard,
