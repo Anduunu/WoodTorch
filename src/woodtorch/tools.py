@@ -1,4 +1,13 @@
-"""Tools that work on boards."""
+"""Tools that work on boards, and the benches they are used on.
+
+Every tool has its own CAD model, a STEP file in millimetres. The model's origin
+is the point that does the work, such as the tip of a drill bit, and +z points
+away from the wood. To add a brand's tool, subclass the general one and set
+``cad``, or pass ``cad="path/to/model.step"``.
+"""
+
+from dataclasses import dataclass, field
+from pathlib import Path
 
 import torch
 
@@ -7,13 +16,178 @@ from woodtorch.board import Board, cot_degrees
 from woodtorch.operation import Operation
 
 
-class TenonSaw:
+MODELS = Path(__file__).parent / "models"
+
+
+class Tool:
+    """Base class for every tool.
+
+    Subclasses set ``name``, ``use`` (how to use it, in a sentence), ``cad`` and,
+    if there is something to watch out for, ``safety``.
+    """
+
+    name: str
+    use: str
+    safety: str = ""
+    cad: Path
+
+    def __init__(self, *, cad: str | Path | None = None) -> None:
+        if cad is not None:
+            self.cad = Path(cad)
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}()"
+
+
+class TapeMeasure(Tool):
+    """The origin is where the tape leaves the case. The tape runs along -x."""
+
+    name = "tape measure"
+    use = "Hook the end over the wood and read the number at your mark."
+    cad = MODELS / "tape_measure.step"
+
+
+class Pencil(Tool):
+    name = "pencil"
+    use = "Keep it sharp. A thin line is an accurate line."
+    cad = MODELS / "pencil.step"
+
+
+class TrySquare(Tool):
+    """The blade draws along +y from the origin, and the stock runs along -x."""
+
+    name = "try square"
+    use = "Press the thick part against the edge of the wood, then draw along the thin part."
+    cad = MODELS / "try_square.step"
+
+
+class Ruler(Tool):
+    """The drawing edge runs along x, centred on the origin."""
+
+    name = "ruler"
+    use = "Line it up with both marks, then draw along it."
+    cad = MODELS / "ruler.step"
+
+
+class Drill(Tool):
+    name = "drill"
+    use = "Hold it upright and let the bit do the work."
+    safety = "Wear eye protection. Keep your other hand away from where the bit could come out."
+    cad = MODELS / "drill.step"
+    length = 205.0  # Space needed above the wood, including the bit.
+
+
+class Screwdriver(Tool):
+    name = "screwdriver"
+    use = "Push down firmly as you turn, so that it doesn't slip."
+    cad = MODELS / "screwdriver.step"
+    length = 220.0
+
+
+class GlueBottle(Tool):
+    name = "wood glue"
+    use = "A thin wavy line is enough. Wipe off any that squeezes out."
+    cad = MODELS / "glue_bottle.step"
+
+
+class Clamp(Tool):
+    """The origin is on the lower jaw. The upper jaw is ``model_gap`` above it.
+
+    The model's part called "upper jaw" slides to fit the work.
+    """
+
+    name = "clamp"
+    use = "Tighten it until the wood can't move."
+    cad = MODELS / "clamp.step"
+    model_gap = 50.0
+
+
+class Workbench(Tool):
+    """Base class for whatever the work is done on.
+
+    ``top_length`` runs along x and ``top_width`` along y, in millimetres. The
+    model's origin is the centre of the top surface.
+    """
+
+    top_length: float
+    top_width: float
+    top_thickness: float
+    max_work_height = 400.0  # Anything taller is awkward to reach on a bench.
+
+    def grips(self, width: float) -> bool:
+        """Whether the bench itself can hold a board of this width, without clamps."""
+        return False
+
+    def fits(self, length: float, width: float, height: float) -> bool:
+        """Whether an assembly can be worked on here, rather than on the floor.
+
+        Flat work may stick out by up to a quarter of the bench at each side.
+        """
+        if height > self.max_work_height:
+            return False
+        overhang = 1.5 if height <= 100 else 1.0
+        return length <= self.top_length * overhang and width <= self.top_width * overhang
+
+
+class FoldingWorkbench(Workbench):
+    """A folding A-frame bench whose top is a pair of jaws with pegs.
+
+    The model's parts called "front pegs" and "back pegs" slide along y to grip
+    the edges of a board. As modelled, they grip at y = 0.
+    """
+
+    name = "folding workbench"
+    use = "Turn the handles until the pegs grip both edges of the wood."
+    safety = "Check that the legs are locked open before you lean on it."
+    cad = MODELS / "folding_workbench.step"
+    top_length = 610.0
+    top_width = 240.0
+    top_thickness = 25.0
+
+    def grips(self, width: float) -> bool:
+        return width <= 200
+
+
+class Table(Workbench):
+    """A big, sturdy table. It can't grip the wood, so clamps are needed."""
+
+    name = "sturdy table"
+    use = "Clamp the wood down near the edge. Protect the top with scrap wood."
+    cad = MODELS / "table.step"
+    top_length = 1400.0
+    top_width = 700.0
+    top_thickness = 30.0
+
+
+@dataclass(frozen=True)
+class Toolbox:
+    """The tools used in the instructions. Swap any of them for your own."""
+
+    bench: Workbench = field(default_factory=FoldingWorkbench)
+    tape: TapeMeasure = field(default_factory=TapeMeasure)
+    pencil: Pencil = field(default_factory=Pencil)
+    square: TrySquare = field(default_factory=TrySquare)
+    ruler: Ruler = field(default_factory=Ruler)
+    clamp: Clamp = field(default_factory=Clamp)
+    drill: Drill = field(default_factory=Drill)
+    screwdriver: Screwdriver = field(default_factory=Screwdriver)
+    glue: GlueBottle = field(default_factory=GlueBottle)
+
+
+class TenonSaw(Tool):
     """A hand saw for straight cuts across a board.
 
     ``kerf`` is the width of the cut in millimetres, measured square to the blade.
+    In the model, the blade runs along x with the handle at -x.
     """
 
-    def __init__(self, kerf: Number) -> None:
+    name = "tenon saw"
+    use = "Start with a few gentle pulls towards you, then use long, light strokes."
+    safety = "Keep your fingers well away from the line."
+    cad = MODELS / "tenon_saw.step"
+
+    def __init__(self, kerf: Number, *, cad: str | Path | None = None) -> None:
+        super().__init__(cad=cad)
         (self._kerf,) = as_tensors(kerf)
         require((self._kerf > 0) & self._kerf.isfinite(), "Saw kerf must be positive and finite")
         self._kerf_input = kerf

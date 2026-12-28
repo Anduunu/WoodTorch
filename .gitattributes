@@ -2,3 +2,7 @@
 *.sh text eol=lf
 *.bat text eol=crlf
 *.ps1 text eol=crlf
+# Keep these byte for byte: triangle files record a fingerprint of their STEP file.
+*.step -text
+*.gz binary
+*.woff binary

@@ -13,7 +13,11 @@ license-files = ["LICENSE"]
 dependencies = ["torch"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+cad = ["build123d"]
+dev = ["pytest", "build123d"]
+
+[tool.setuptools.package-data]
+woodtorch = ["models/*", "fonts/*", "booklet.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
