@@ -16,8 +16,9 @@ don't code, so keep the API explicit and predictable.
 ## Current state
 
 Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` (straight and angled
-through cuts), `PlacedBoard` (a board positioned in 3D) and `contacts` (which
-faces touch). Not started: detecting boards that pass through each other, connections, instructions and CAD export. Update
+through cuts), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
+touch), and `Glue` and `Screw` (joints with advice). Not started: detecting
+boards that pass through each other, screws that collide, instructions and CAD export. Update
 this section as that changes.
 
 **Current milestone:** two shelves held by triangular frames, joined with screws

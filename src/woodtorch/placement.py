@@ -46,9 +46,14 @@ def rotation(axis: str, angle: Number) -> Tensor:
 
 @dataclass(frozen=True, eq=False)
 class Face:
-    """A flat, four-sided face. ``corners`` has shape ``(..., 4, 3)``."""
+    """A flat, four-sided face.
+
+    ``corners`` has shape ``(..., 4, 3)``. ``grain`` is a unit vector along the
+    wood grain, with shape ``(..., 3)``.
+    """
 
     corners: Tensor
+    grain: Tensor
 
     @property
     def normal(self) -> Tensor:
@@ -56,6 +61,11 @@ class Face:
         first = self.corners[..., 1, :] - self.corners[..., 0, :]
         second = self.corners[..., 2, :] - self.corners[..., 1, :]
         return torch.nn.functional.normalize(torch.linalg.cross(first, second), dim=-1)
+
+    @property
+    def end_grain(self) -> Tensor:
+        """How much the grain runs into the face: 0 is long grain, 1 is end grain."""
+        return (self.normal * self.grain).sum(-1).abs()
 
 
 class PlacedBoard:
@@ -125,7 +135,10 @@ class PlacedBoard:
         Names are "bottom", "top", "reference_edge", "far_edge", "start", "end".
         """
         corners = self.corners
-        return {name: Face(corners[..., list(index), :]) for name, index in _FACES.items()}
+        grain = self.rotation[..., :, 0]  # Grain runs along the board's own x axis.
+        return {
+            name: Face(corners[..., list(index), :], grain) for name, index in _FACES.items()
+        }
 
 
 def touching(a: Face, b: Face, tolerance: float = 0.01) -> Tensor:

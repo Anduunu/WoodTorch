@@ -8,7 +8,7 @@ agent do it for you. It aims to use simple joints, explain problems in plain
 English and give instructions you can follow at the bench.
 
 > **Status: early development.** You can cut boards, straight or at an angle,
-> position them in 3D and find which faces touch. Connections, instructions and CAD export are planned.
+> position them in 3D and join them with screws and glue. Written instructions and CAD export are planned.
 
 ## The idea
 
@@ -27,6 +27,20 @@ piece, offcut = saw.cut(board, at=600)
 
 All dimensions are in millimetres. `piece` is exactly 600 mm long: the saw runs on
 the waste side of the line, so its kerf comes out of `offcut`.
+
+WoodTorch also tells you when a joint is a poor choice:
+
+```python
+from woodtorch import Glue, PlacedBoard
+
+left = PlacedBoard(piece)
+right = PlacedBoard(piece, position=(600, 0, 0))
+print(Glue().join(left, "end", right, "start").advice)
+# Weak: At least one face is end grain, which soaks up glue and holds it poorly.
+# Add screws, or rearrange the joint so that two long-grain faces meet.
+```
+
+This advice comes from workshop rules of thumb, not strength calculations.
 
 ## First goal
 
