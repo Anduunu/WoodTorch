@@ -3,8 +3,8 @@
 Design woodworking projects in code, using real boards and real tools, built on
 [PyTorch](https://pytorch.org).
 
-> **Status: early planning.** There is no usable package yet. The example below
-> shows the intended API, not working code.
+> **Status: early development.** Boards and straight or angled saw cuts work.
+> Connections, instructions and CAD export are planned.
 
 ## The idea
 
@@ -13,20 +13,21 @@ Tools behave like real ones: a saw has a width, so every cut turns some of the
 board into sawdust.
 
 ```python
-# Planned API
+from woodtorch import Board, TenonSaw
+
 board = Board(length=2400, width=89, thickness=38, wood="pine")
 saw = TenonSaw(kerf=0.5)
 
 piece, offcut = saw.cut(board, at=600)
 ```
 
-All dimensions are in millimetres. The cut is centred on `at`, so half the kerf
-comes off each side: `piece` is 599.75 mm long.
+All dimensions are in millimetres. `piece` is exactly 600 mm long: the saw runs on
+the waste side of the line, so its kerf comes out of `offcut`.
 
 ## First goal
 
-A small triangular set of shelves with two levels, joined with screws and wood
-glue, from boards to finished design, with instructions a woodworker can follow. It is our "hello world": we will build only the woods,
+A small triangular set of shelves with two levels, held by triangular
+frames and joined with screws and wood glue, from boards to finished design, with instructions a woodworker can follow. It is our "hello world": we will build only the woods,
 tools and joints it needs.
 
 ## Where it is heading
@@ -62,6 +63,12 @@ Then install the dependencies:
 
 ```
 python -m pip install -r requirements.txt
+```
+
+Run the tests:
+
+```
+python -m pytest
 ```
 
 ## License

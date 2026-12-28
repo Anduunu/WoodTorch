@@ -12,11 +12,13 @@ predictable.
 
 ## Current state
 
-Planning. No package code exists yet. Update this section as that changes.
+Working: `Wood`, `Board` and `TenonSaw` (straight and angled through cuts), in
+`src/woodtorch`. Not started: connections, instructions and CAD export. Update
+this section as that changes.
 
-**Current milestone:** a small triangular set of shelves with two levels, joined
-with screws and wood glue, end to end. Add only the woods,
-tools, joints and outputs it needs.
+**Current milestone:** two shelves held by triangular frames, joined with screws
+and wood glue, end to end. Add only the woods, tools, joints and outputs it
+needs.
 
 ## Core concepts
 
@@ -42,8 +44,8 @@ tools, joints and outputs it needs.
    fixed, documented order of numeric parameters. This lets a whole project be
    packed into tensors later, including as a sequence for transformer models.
 5. **Account for removed material.** For a through cut, the pieces plus the kerf
-   must add up to the original board. Cuts are centred on the given position,
-   with half the kerf removed from each side.
+   must add up to the original board. By default the requested piece is
+   exactly the size asked for, and the kerf comes out of the offcut.
 6. **Use millimetres internally.** For now, accept only exact millimetres.
    Nominal sizes (US first) and inches come later, converted on input.
 
@@ -83,7 +85,8 @@ Use pytest. Each geometry operation needs tests for:
 
 ## Working here
 
-- Setup is in [README.md](README.md).
+- Setup and the test command are in [README.md](README.md). Dependencies are
+  declared in `pyproject.toml`.
 - Ask before adding a runtime dependency.
 - Mark planned features as planned in the docs.
 - Never commit secrets or personal details.
