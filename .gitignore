@@ -54,6 +54,7 @@ htmlcov/
 .claude/settings.local.json
 AGENTS.local.md
 CLAUDE.local.md
+IDEAS.local.md
 
 # OS
 .DS_Store
