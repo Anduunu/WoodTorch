@@ -42,6 +42,9 @@ htmlcov/
 *.safetensors
 *.onnx
 
+# Files made by the examples
+/output/
+
 # Logs
 *.log
 

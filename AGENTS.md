@@ -17,9 +17,10 @@ don't code, so keep the API explicit and predictable.
 
 Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` (straight and angled
 through cuts), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
-touch), and `Glue` and `Screw` (joints with advice). Not started: detecting
-boards that pass through each other, screws that collide, instructions and CAD export. Update
-this section as that changes.
+touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
+and `save_instructions` (a printable web page). Not started: detecting boards
+that pass through each other, screws that collide, and CAD export. Update this
+section as that changes.
 
 **Current milestone:** two shelves held by triangular frames, joined with screws
 and wood glue, end to end. Add only the woods, tools, joints and outputs it
@@ -35,6 +36,11 @@ needs.
 - **Connection:** joins boards. Start with screws and wood glue only. Suitability
   depends on the grain of the surfaces being joined: glue is strong between
   long-grain surfaces and weak on end grain.
+
+- **Project:** the ordered list of cuts and joins. The instructions are this list,
+  with a drawing for each step.
+
+Seen from the front, x runs left to right, y front to back and z upwards.
 
 ## Design rules
 
@@ -84,12 +90,20 @@ Use pytest. Each geometry operation needs tests for:
 - Structural or safety claims. Rating how well a connection suits a joint is in
   scope, but never suggest that a design is safe or strong enough. Any strength
   figure needs a cited source and stated assumptions.
+- The user's surroundings, such as walls and obstacles, for now. This is a key
+  future feature, but designs currently sit in open space.
 - Neural networks, optimisers and uncertainty modelling, for now.
 - Power tools and non-wood processes, for now. Avoid blocking them, but don't
   build abstractions for them yet.
 
 ## Working here
 
+- Use `times=` for repeated cuts and `project.mirrored()` for left and right
+  sides, instead of loops. They also keep the instructions short.
+- After changing drawings, open the page and look at it. Tests can't tell whether
+  a drawing is clear.
+- `examples/shelves.py` shows every working feature. Keep it running, and extend
+  it when a feature is added.
 - Setup and the test command are in [README.md](README.md). Dependencies are
   declared in `pyproject.toml`.
 - Ask before adding a runtime dependency.

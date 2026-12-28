@@ -116,6 +116,25 @@ class PlacedBoard:
     def rotation(self) -> Tensor:
         return self._rotation
 
+    def mirrored(self, axis: str, at: Number) -> PlacedBoard:
+        """Return this board reflected in the plane where ``axis`` equals ``at``.
+
+        A board is the same either way up, so its mirror image is the same board
+        turned over. This swaps its "top" and "bottom" faces.
+        """
+        if axis not in ("x", "y", "z"):
+            raise ValueError(f"Unknown axis {axis!r}. Choose from: x, y, z")
+        index = "xyz".index(axis)
+        (at,) = as_tensors(at, like=self.position)
+        signs = torch.ones_like(self.rotation[..., 0])
+        signs[..., index] = -1
+        turned_over = torch.ones_like(signs)
+        turned_over[..., 2] = -1
+        turned = self.rotation * signs.unsqueeze(-1) * turned_over.unsqueeze(-2)
+        top = self.position + self.rotation[..., :, 2] * self.board.thickness.unsqueeze(-1)
+        unit = torch.eye(3, dtype=self.position.dtype, device=self.position.device)[index]
+        return PlacedBoard(self.board, top * signs + 2 * at.unsqueeze(-1) * unit, turned)
+
     @property
     def corners(self) -> Tensor:
         """The eight corners in 3D, with shape ``(..., 8, 3)``."""

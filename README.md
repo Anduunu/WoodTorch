@@ -1,6 +1,6 @@
 # WoodTorch
 
-Plan beginner-friendly woodworking projects around the tools and wood you
+Plan beginner-friendly DIY woodworking projects around the tools and wood you
 actually have.
 
 WoodTorch is a Python package, so you can write designs yourself or have an AI
@@ -8,7 +8,8 @@ agent do it for you. It aims to use simple joints, explain problems in plain
 English and give instructions you can follow at the bench.
 
 > **Status: early development.** You can cut boards, straight or at an angle,
-> position them in 3D and join them with screws and glue. Written instructions and CAD export are planned.
+> join them with screws and glue, and produce illustrated step-by-step
+> instructions. CAD export is planned.
 
 ## The idea
 
@@ -42,6 +43,15 @@ print(Glue().join(left, "end", right, "start").advice)
 
 This advice comes from workshop rules of thumb, not strength calculations.
 
+For everything WoodTorch can do so far, see
+[examples/shelves.py](examples/shelves.py). It designs a
+set of shelves and writes printable instructions, with a shopping list and a
+drawing for every step, to `output/shelves.html`:
+
+```
+python examples/shelves.py
+```
+
 ## First goal
 
 Two shelves held by triangular frames and joined with screws and wood glue, from
@@ -50,7 +60,9 @@ boards to finished design, with instructions a woodworker can follow. It is our
 
 ## Where it is heading
 
-- **Instructions and CAD:** step-by-step instructions first, plus STEP export.
+- **CAD:** STEP export, alongside the instructions.
+- **Your world:** describe your space, such as an alcove, and design to fit it.
+  For now, everything is built in open space.
 - **Agents:** AI agents can design with the package, so woodworkers don't have
   to write code.
 - **More tools:** hand tools first, then power tools and your own specific
