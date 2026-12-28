@@ -6,14 +6,18 @@ Guidance for anyone, human or AI, writing code in this repo.
 
 WoodTorch is a Python package for designing woodworking projects by applying
 realistic tools to boards. Geometry is calculated in PyTorch. The main output is
-instructions for woodworkers, with CAD as an export. Many users will be AI
-agents working for woodworkers who don't code, so keep the API explicit and
-predictable.
+instructions for woodworkers, with CAD as an export.
+
+**Design for beginner woodworkers.** Prefer simple joints and common hand tools.
+Advice and errors about woodwork must say what is wrong, why, and what to do
+instead, in plain English. Many users will be AI agents working for people who
+don't code, so keep the API explicit and predictable.
 
 ## Current state
 
-Working: `Wood`, `Board` and `TenonSaw` (straight and angled through cuts), in
-`src/woodtorch`. Not started: connections, instructions and CAD export. Update
+Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` (straight and angled
+through cuts), `PlacedBoard` (a board positioned in 3D) and `contacts` (which
+faces touch). Not started: detecting boards that pass through each other, connections, instructions and CAD export. Update
 this section as that changes.
 
 **Current milestone:** two shelves held by triangular frames, joined with screws

@@ -1,10 +1,14 @@
 # WoodTorch
 
-Design woodworking projects in code, using real boards and real tools, built on
-[PyTorch](https://pytorch.org).
+Plan beginner-friendly woodworking projects around the tools and wood you
+actually have.
 
-> **Status: early development.** Boards and straight or angled saw cuts work.
-> Connections, instructions and CAD export are planned.
+WoodTorch is a Python package, so you can write designs yourself or have an AI
+agent do it for you. It aims to use simple joints, explain problems in plain
+English and give instructions you can follow at the bench.
+
+> **Status: early development.** You can cut boards, straight or at an angle,
+> position them in 3D and find which faces touch. Connections, instructions and CAD export are planned.
 
 ## The idea
 
@@ -26,9 +30,9 @@ the waste side of the line, so its kerf comes out of `offcut`.
 
 ## First goal
 
-A small triangular set of shelves with two levels, held by triangular
-frames and joined with screws and wood glue, from boards to finished design, with instructions a woodworker can follow. It is our "hello world": we will build only the woods,
-tools and joints it needs.
+Two shelves held by triangular frames and joined with screws and wood glue, from
+boards to finished design, with instructions a woodworker can follow. It is our
+"hello world": we will build only the woods, tools and joints it needs.
 
 ## Where it is heading
 
@@ -37,8 +41,8 @@ tools and joints it needs.
   to write code.
 - **More tools:** hand tools first, then power tools and your own specific
   tools. Perhaps other processes, such as 3D printing, one day.
-- **Optimisation and machine learning:** geometry is calculated in PyTorch, so
-  designs can eventually be optimised or used with neural networks.
+- **Optimisation and machine learning:** geometry is calculated in
+  [PyTorch](https://pytorch.org), so designs can eventually be optimised or used with neural networks.
 
 ## Not for structural design
 

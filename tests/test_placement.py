@@ -1,0 +1,113 @@
+import pytest
+import torch
+
+from woodtorch import Board, PlacedBoard, TenonSaw, contacts, rotation
+
+
+def f64(value):
+    return torch.tensor(value, dtype=torch.float64)
+
+
+def make_board(length=600, **changes):
+    return Board(**{"length": length, "width": 90, "thickness": 20, "wood": "pine", **changes})
+
+
+def test_corners_of_an_angled_board():
+    corners = PlacedBoard(make_board(end_angle=45), position=(1, 2, 3)).corners
+    bottom = [[0, 0, 0], [600, 0, 0], [690, 90, 0], [0, 90, 0]]
+    top = [[x, y, 20] for x, y, _ in bottom]
+    torch.testing.assert_close(corners, f64(bottom + top) + f64([1.0, 2.0, 3.0]))
+
+
+@pytest.mark.parametrize("axis, start, expected", [
+    ("x", [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+    ("y", [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+    ("z", [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+])
+def test_rotation_follows_right_hand_rule(axis, start, expected):
+    torch.testing.assert_close(rotation(axis, 90) @ f64(start), f64(expected))
+
+
+def test_face_normals_point_outwards():
+    turn = rotation("z", 30) @ rotation("x", 50)
+    placed = PlacedBoard(make_board(start_angle=70, end_angle=45), (5, 6, 7), turn)
+    centre = placed.corners.mean(-2)
+    for face in placed.faces.values():
+        assert ((face.corners.mean(-2) - centre) * face.normal).sum() > 0
+
+
+def test_stacked_boards_touch_top_to_bottom():
+    lower = PlacedBoard(make_board())
+    upper = PlacedBoard(make_board(), position=(100, 0, 20))
+    assert set(contacts(lower, upper)) == {("top", "bottom")}
+
+
+def test_shelf_end_touches_upright():
+    shelf = PlacedBoard(make_board())
+    upright = PlacedBoard(make_board(900), (600, 0, 300), rotation("y", 90))
+    assert set(contacts(shelf, upright)) == {("end", "bottom")}
+
+
+def test_mitred_ends_touch_after_turning_a_corner():
+    first = PlacedBoard(make_board(end_angle=45))
+    turn = rotation("z", -90)
+    second_board = make_board(start_angle=135)
+    second = PlacedBoard(second_board, (600, 0, 0), turn)
+    assert ("end", "start") in contacts(first, second)
+
+
+@pytest.mark.parametrize("position", [
+    (0, 0, 21),  # gap
+    (600, 0, 20),  # edges only
+    (0, 0, 19),  # passing through
+    (700, 0, 20),  # same plane, apart
+])
+def test_boards_that_do_not_press_together(position):
+    assert not contacts(PlacedBoard(make_board()), PlacedBoard(make_board(), position))
+
+
+def test_batched_heights():
+    heights = f64([20.0, 25.0, 20.0])
+    upper = PlacedBoard(make_board(), (0, 0, heights))
+    found = contacts(PlacedBoard(make_board()), upper)
+    assert found["top", "bottom"].tolist() == [True, False, True]
+
+
+def test_batched_corners_match_individual_ones():
+    lengths, angles = f64([[500.0], [600.0]]), f64([10.0, 20.0, 30.0])
+    batch = PlacedBoard(make_board(lengths), (1, 2, angles), rotation("y", angles)).corners
+    assert batch.shape == (2, 3, 8, 3)
+    for i in range(2):
+        for j in range(3):
+            single = PlacedBoard(
+                make_board(lengths[i, 0]), (1, 2, angles[j]), rotation("y", angles[j])
+            )
+            torch.testing.assert_close(batch[i, j], single.corners)
+
+
+def test_gradients():
+    def corners(length, width, end_angle, x, turn):
+        board = Board(length, width, 2.0, "pine", end_angle=end_angle)
+        return PlacedBoard(board, (x, 0.0, 0.0), rotation("y", turn)).corners
+
+    values = [24.0, 8.9, 60.0, 3.0, 25.0]
+    assert torch.autograd.gradcheck(corners, tuple(f64(v).requires_grad_() for v in values))
+
+
+def test_placing_leaves_board_and_history_unchanged():
+    piece, _ = TenonSaw(0.5).cut(make_board(), at=300)
+    placed = PlacedBoard(piece, (1, 2, 3), rotation("x", 90))
+    assert placed.board is piece
+    assert piece.length.item() == 300
+    assert piece.made_by.kind == "saw_cut"
+
+
+@pytest.mark.parametrize("arguments", [
+    {"position": (0, 0)},
+    {"position": (0, 0, float("nan"))},
+    {"rotation": 2 * torch.eye(3)},
+    {"rotation": torch.diag(torch.tensor([1.0, 1.0, -1.0]))},
+])
+def test_invalid_placements_are_rejected(arguments):
+    with pytest.raises(ValueError):
+        PlacedBoard(make_board(), **arguments)
