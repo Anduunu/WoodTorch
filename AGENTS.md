@@ -1,0 +1,89 @@
+# AGENTS.md
+
+Guidance for anyone, human or AI, writing code in this repo.
+
+## Goal
+
+WoodTorch is a Python package for designing woodworking projects by applying
+realistic tools to boards. Geometry is calculated in PyTorch. The main output is
+instructions for woodworkers, with CAD as an export. Many users will be AI
+agents working for woodworkers who don't code, so keep the API explicit and
+predictable.
+
+## Current state
+
+Planning. No package code exists yet. Update this section as that changes.
+
+**Current milestone:** a small triangular set of shelves with two levels, joined
+with screws and wood glue, end to end. Add only the woods,
+tools, joints and outputs it needs.
+
+## Core concepts
+
+- **Wood:** a species, such as pine or white oak, inheriting from `Wood`. Add a
+  material property only when a feature uses it.
+- **Board:** a piece of wood with dimensions.
+- **Tool:** performs an operation on boards. It has real dimensions, such as a
+  saw's kerf (the width of the cut).
+- **Connection:** joins boards. Start with screws and wood glue only. Suitability
+  depends on the grain of the surfaces being joined: glue is strong between
+  long-grain surfaces and weak on end grain.
+
+## Design rules
+
+1. **Geometry is our own PyTorch code.** CAD libraries are for export only. Core
+   code must not import them.
+2. **Operations return new objects.** Never change the input board or modify its
+   tensors in place.
+3. **Keep boards light.** Store dimensions and operations, sharing unchanged
+   tensors with the parent. Build meshes or CAD solids only on export.
+4. **Record how each part was made.** Instructions are generated from this
+   history. Each operation is plain data: a type, the parts it acts on and a
+   fixed, documented order of numeric parameters. This lets a whole project be
+   packed into tensors later, including as a sequence for transformer models.
+5. **Account for removed material.** For a through cut, the pieces plus the kerf
+   must add up to the original board. Cuts are centred on the given position,
+   with half the kerf removed from each side.
+6. **Use millimetres internally.** For now, accept only exact millimetres.
+   Nominal sizes (US first) and inches come later, converted on input.
+
+## PyTorch rules
+
+Gradients and uncertain parameters are future goals, but the maths must support
+them from the start.
+
+- Any numeric parameter may be a float or a tensor. Convert to tensors at the
+  public boundary, preserving the dtype and device of tensor inputs.
+- Use `torch.float64` by default for geometry.
+- Don't use `.item()`, `float()`, `.detach()` or NumPy in geometry code. They
+  break gradients. They are fine in export and display code.
+- Support batches: every operation must broadcast over leading dimensions. This
+  lets a future package pass in samples from probability distributions, such as
+  an uncertain kerf.
+- Don't use Python `if` on tensor values in geometry calculations. Validation
+  may, but must handle whole batches.
+
+## Tests
+
+Use pytest. Each geometry operation needs tests for:
+
+- correct dimensions, including kerf
+- unchanged inputs
+- gradients, using `torch.autograd.gradcheck` away from discontinuities
+- batched inputs matching the same calculation done one at a time
+
+## Out of scope
+
+- Structural or safety claims. Rating how well a connection suits a joint is in
+  scope, but never suggest that a design is safe or strong enough. Any strength
+  figure needs a cited source and stated assumptions.
+- Neural networks, optimisers and uncertainty modelling, for now.
+- Power tools and non-wood processes, for now. Avoid blocking them, but don't
+  build abstractions for them yet.
+
+## Working here
+
+- Setup is in [README.md](README.md).
+- Ask before adding a runtime dependency.
+- Mark planned features as planned in the docs.
+- Never commit secrets or personal details.
