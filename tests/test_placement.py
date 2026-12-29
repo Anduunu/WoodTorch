@@ -111,3 +111,22 @@ def test_placing_leaves_board_and_history_unchanged():
 def test_invalid_placements_are_rejected(arguments):
     with pytest.raises(ValueError):
         PlacedBoard(make_board(), **arguments)
+
+
+def test_moving_a_board():
+    part = PlacedBoard(make_board(), (1, 2, 3), rotation("y", 30))
+    before = part.corners.clone()
+    moved = part.moved((10, 0, -5))
+    torch.testing.assert_close(moved.corners, before + f64([10.0, 0.0, -5.0]))
+    torch.testing.assert_close(part.corners, before)
+    assert moved.board is part.board
+
+    steps = f64([[10.0, 0.0, 0.0], [0.0, 20.0, 5.0]])
+    batch = part.moved(steps).corners
+    for i in range(2):
+        torch.testing.assert_close(batch[i], part.moved(steps[i]).corners)
+
+    def corners(x, step):
+        return PlacedBoard(make_board(), (x, 0.0, 0.0)).moved((step, 0.0, step)).corners
+
+    assert torch.autograd.gradcheck(corners, tuple(f64(v).requires_grad_() for v in (1.0, 9.0)))

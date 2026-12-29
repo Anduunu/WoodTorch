@@ -39,10 +39,11 @@ needs.
   saw's kerf (the width of the cut).
 - **Connection:** joins boards. Start with screws and wood glue only. Suitability
   depends on the grain of the surfaces being joined: glue is strong between
-  long-grain surfaces and weak on end grain.
+  long-grain surfaces and weak on end grain. Everything glued must be clamped until a screw
+  or dry glue holds it, so `join` refuses glue where a clamp can't reach (`clamping.py`).
 
 - **Project:** the list of cuts and joins. `build_order` moves each cut to just
-  before its piece is needed.
+  before its piece is needed. Matching pieces are one cut, so they are all cut together.
 - **Toolbox:** the tools someone has. `None` means that they don't have one. Instructions may
   only use what is in it.
 - **Workbench:** a tool like any other. It decides where work is done and how it is
@@ -108,18 +109,23 @@ few words, one small action at a time.
   booklet lists them once at the front, not on every step.
 - Models are built by `scripts/make_tool_models.py`. It also saves the triangles
   used for drawing, so that users don't need the CAD library.
+- Keep booklets short. The loops in a project (`times=`, `repeated` and `mirrored`) are what
+  shorten them: a loop is one step, explained once, with a "Repeat" picture. Don't make the
+  booklet guess which steps are alike.
 - Steps must be physically possible. For example, glue can't be spread between two
   parts that are already fixed.
+- Do whatever can be done dry before spreading glue. A tool must fit past the ones already
+  there: the drill can't reach a screw under a clamp's arm, so that screw goes in last.
 - The art style is **Andy's Pencil**: a sketch by a clever friend. Only wood is
   coloured in, tools stay as pencil drawings, and red means "do this now". Clarity
   comes first: lines may wobble, but never enough to look inaccurate.
-- Handwriting is for titles and short captions. Safety notes, longer advice and
-  measurements in captions stay in plain type, so that nothing is misread.
+- The lettering is Comic Mono: a little hand-drawn, but as tidy as a terminal. It is for titles
+  and short captions. Safety notes and longer advice stay in plain type.
 - The booklet opens with the plan and little else: one picture for each join, all from
   the same angle. Keep that screen calm. Choosing a picture shows its cuts and its
   join. Paper shows every step.
 - Page styles are in `booklet.css`. Picture colours are at the top of `guides.py`
-  and `render.py`. The font, Caveat, is in `fonts` with its licence.
+  and `render.py`. The font is in `fonts` with its licence.
 
 Seen from the front, x runs left to right, y front to back and z upwards.
 
@@ -185,12 +191,13 @@ Keep the tests quick, because they must run on slow computers. Drawing is the sl
 
 ## Working here
 
-- Use `times=` for repeated cuts and `project.mirrored()` for left and right
-  sides, instead of loops. They also keep the instructions short.
+- Use `times=` for repeated cuts, `project.repeated()` for rows of matching parts and
+  `project.mirrored()` for left and right sides, instead of Python loops. They also keep the
+  instructions short. `project.tips()` says where `times=` was missed.
 - After changing drawings, open the page and look at it. Tests can't tell whether
   a drawing is clear.
-- `examples/shelves.py` shows every working feature. Keep it running, and extend
-  it when a feature is added.
+- `examples/shelves.py` shows every working feature but repeated rows, which are in
+  `examples/tall_shelves.py`. Keep them running, and extend them when a feature is added.
 - Setup and the test command are in [README.md](README.md). Dependencies are
   declared in `pyproject.toml`.
 - Ask before adding a runtime dependency.

@@ -74,12 +74,12 @@ def test_pieces_are_cut_just_before_they_are_needed(shelves):
 
 def test_every_operation_follows_its_pattern(cards):
     cut = ["Measure", "Draw", "Hold it", "Saw"]
-    screw = ["Mark", "Drill", "Screw"]
+    screw = ["Drill", "Screw"]
     for card in cards:
         names = [action.name for action in card.actions]
         if card.title.startswith("Join"):
-            glue = ["Glue", "Press"] if "Glue" in names else []
-            expected = ["Line up", *glue, *screw]
+            glue = ["Glue", "Press", "Clamp"] if "Glue" in names else []
+            expected = ["Line up", "Mark", *glue, *screw]
         else:
             expected = cut
         assert names == [*expected, *(["Repeat"] if card.badge else []), "Check"], card.title

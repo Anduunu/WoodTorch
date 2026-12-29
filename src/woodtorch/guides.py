@@ -16,18 +16,22 @@ import math
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 
 import torch
 from torch import Tensor
 
 from woodtorch.board import Board, cot_degrees
 from woodtorch.cad import load_model
+from woodtorch.clamping import (
+    LOWER_JAW, ClampSpot, Solid, all_inside, clamps_needed, find_spot, lying, outline, shared_area,
+)
 from woodtorch.connections import Joint, _depth
 from woodtorch.mesh import Mesh, block, hexahedron, join, lathe, screw_mesh, strip, vector
 from woodtorch.needs import missing_tools, number, uses_square
 from woodtorch.placement import PlacedBoard
-from woodtorch.project import Connection, CutStep, JoinStep, Project
-from woodtorch.render import RED_PENCIL, Arrow, Item, Mark, Measure, Note, Scene, Turn
+from woodtorch.project import Connection, CutStep, JoinStep, Project, held_together
+from woodtorch.render import RED_PENCIL, TOWARDS_VIEWER, Arrow, Item, Mark, Measure, Note, Scene, Turn
 from woodtorch.tools import Tool, Workbench
 
 # The wood being worked on is bright. Everything already done is pale.
@@ -70,6 +74,7 @@ class Card:
     tools: tuple[Tool, ...]
     actions: tuple[Action, ...]
     warning: str = ""
+    clamps: int = 1  # How many are needed at once, if any are.
 
 
 def mm(value: float) -> str:
@@ -191,18 +196,9 @@ class Workshop:
     def finish(self, step: JoinStep) -> None:
         self._links += [(c.a, c.b) for c in step.connections]
 
-    def joined_to(self, *names: str) -> set[str]:
-        """These parts and everything already fixed to them."""
-        found, waiting = set(), list(names)
-        while waiting:
-            name = waiting.pop()
-            if name in found:
-                continue
-            found.add(name)
-            for a, b in self._links:
-                if name in (a, b):
-                    waiting.append(b if name == a else a)
-        return found
+    def joined_to(self, *names: str, also: Sequence[Connection] = ()) -> set[str]:
+        """These parts and everything already fixed to them. ``also`` adds more joints."""
+        return held_together(names, [*self._links, *((c.a, c.b) for c in also)])
 
 
 def letter(index: int) -> str:
@@ -235,9 +231,9 @@ class Guide(ABC):
     @abstractmethod
     def check(self) -> Action: ...
 
-    def repeat(self) -> Action | None:
+    def repeat(self) -> list[Action]:
         """How to do the same again, if the step is done more than once."""
-        return None
+        return []
 
     def badge(self) -> str:
         return ""
@@ -249,20 +245,24 @@ class Guide(ABC):
     def warning(self) -> str:
         return ""
 
+    def clamps(self) -> int:
+        """How many clamps are needed at once, if any are."""
+        return 1
+
     def card(self) -> Card:
         prepare, perform, repeat = self.prepare(), self.perform(), self.repeat()
         if not prepare or not perform:
             raise ValueError(f"{type(self).__name__} must both prepare and perform")
-        if bool(self.badge()) != (repeat is not None):
+        if bool(self.badge()) != bool(repeat):
             raise ValueError(f"{type(self).__name__} must explain how to repeat the step")
-        actions = [*prepare, *perform, *([repeat] if repeat else []), self.check()]
+        actions = [*prepare, *perform, *repeat, self.check()]
         tools: dict[object, Tool] = {}
         for action in actions:
             for tool in action.tools:
                 tools.setdefault(tool_key(tool), tool)
         return Card(
             self.title(), self.badge(), self.place(), tuple(self.needs()),
-            tuple(tools.values()), tuple(actions), self.warning(),
+            tuple(tools.values()), tuple(actions), self.warning(), self.clamps(),
         )
 
 
@@ -401,14 +401,14 @@ class CutGuide(Guide):
 
     def title(self) -> str:
         if self.waste:
-            return f"Trim the end of {self.step.stock}"
+            return f"Trim the end{'s' if len(self.step.sources) > 1 else ''} of {self.step.stock}"
         return f"Cut {self.step.name} ({self.letter})"
 
     def badge(self) -> str:
         return f"x{self.step.times}" if self.step.times > 1 else ""
 
     def needs(self) -> list[Need]:
-        return [Need(1, self.step.stock, piece_item(shortened(self.step.board)))]
+        return [Need(len(self.step.sources), self.step.stock, piece_item(shortened(self.step.board)))]
 
     def prepare(self) -> list[Action]:
         tools = self.tools
@@ -483,20 +483,29 @@ class CutGuide(Guide):
         ends = (min(edge - 60, inside), max(edge + 60, inside))
         return [(x, y, z) for x in ends for y in (-120, self.width + 120) for z in (-120, 40)]
 
-    def repeat(self) -> Action | None:
-        times = self.step.times
+    def repeat(self) -> list[Action]:
+        times, each = self.step.times, [source.times for source in self.step.sources]
         if times < 2:
-            return None
+            return []
         tape = self._tape()
         done = wood(PlacedBoard(self.step.piece, (0, -self.width - 60, 0)).corners, f"{self.letter}#1")
-        again = "again" if times == 2 else f"until you have {times}"
-        return Action(
-            "Repeat",
-            f"Cut {self.letter} {again}. Always measure from the new end.",
+        if max(each) == 1:
+            others = "other board" if times == 2 else f"other {times - 1} boards"
+            caption = (
+                f"Trim the {others} in the same way." if self.waste
+                else f"Cut {self.letter} from {'the' if times == 2 else 'each of the'} {others} too."
+            )
+        else:
+            again = "again" if times == 2 else f"until you have {times}"
+            caption = f"Cut {self.letter or 'it'} {again}. Always measure from the new end."
+            if len(each) > 1:
+                caption += " When a board is too short, start the next."
+        return [Action(
+            "Repeat", caption,
             Scene([*self._wood(), done, *tape], self._measures()[:1],
                   self._focus(tape[1].mesh.points, done.mesh.points)),
             (self.tools.tape,),
-        )
+        )]
 
     def check(self) -> Action:
         if self.waste:
@@ -542,8 +551,12 @@ class Setup:
     pose: Pose
     parts: dict[str, PlacedBoard]
     new: tuple[str, ...]
-    benches: tuple[Workbench, ...]  # Empty if it is on the floor.
+    places: tuple[tuple[Workbench, float, float], ...]  # Each bench and its middle. Empty if on the floor.
     furniture: tuple[Item, ...] = field(default=())
+
+    @property
+    def benches(self) -> tuple[Workbench, ...]:
+        return tuple(bench for bench, _, _ in self.places)
 
     @property
     def tops(self) -> tuple[str, ...]:
@@ -583,7 +596,7 @@ class Setup:
         a, b = (
             self.pose(part.faces[face].corners) for part, face in zip(joint.parts, joint.faces)
         )
-        return _shared_area(a, b)
+        return shared_area(a, b)
 
     def screw_tops(self) -> list[tuple[Joint, Tensor]]:
         """Each screw, with the point where its head ends up."""
@@ -595,66 +608,107 @@ class Setup:
             tops.append((joint, self.pose(point - into * through)))
         return tops
 
+    @cached_property
+    def _clamping(self) -> tuple[list[ClampSpot], bool]:
+        """Where to put the clamps, and whether the joints must hang over the edge of the bench."""
+        if not any(joint.kind == "glue" for c in self.connections for joint in c.joints):
+            return [], False  # Only wet glue slides about.
+        wood_in_the_way = [Solid.around(self.corners(name)) for name in self.parts]
+        benches = []
+        for bench, x, y in self.places:
+            half = vector(bench.top_length / 2, bench.top_width / 2, 0)
+            corners = torch.stack([vector(x, y, 0) + half * vector(*sign, 0) for sign in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+            benches.append(replace(Solid.around(corners), low=-bench.top_thickness))
+        def find(benches: Sequence[Solid]) -> list[ClampSpot]:
+            found = (
+                find_spot(
+                    self.overlap(c), self.corners(c.a)[:, 2].max().item(), self.corners(c.b)[:, 2].min().item(),
+                    wood_in_the_way, benches, [point for joint, point in self.screw_tops() if joint in c.joints],
+                )
+                for c in self.connections
+            )
+            return [spot for spot in found if spot is not None]
+
+        spots = find(benches)
+        hangs = len(spots) < clamps_needed(len(self.connections))
+        if hangs:
+            spots = find(())
+        if len(spots) > 2:  # The outer two hold the rest.
+            pairs = [(a, b) for i, a in enumerate(spots) for b in spots[i + 1 :]]
+            spots = list(max(pairs, key=lambda pair: (pair[0].point - pair[1].point).norm().item()))
+        return spots, hangs
+
+    @property
+    def clamp_spots(self) -> list[ClampSpot]:
+        return self._clamping[0]
+
+    @property
+    def hangs_off_bench(self) -> bool:
+        return self._clamping[1]
+
+    @cached_property
+    def first_screws(self) -> list[int]:
+        """Which screws to put in while the clamps are on. The rest are under a clamp.
+
+        Empty if a joint has none, so the glue must set and the clamps come off before drilling.
+        """
+        tops = self.screw_tops()
+        free = [i for i, (_, point) in enumerate(tops) if all(spot.clear_of(point) for spot in self.clamp_spots)]
+        held = all(any(tops[i][0] in c.joints for i in free) for c in self.connections if c.screws)
+        return free if held else []
+
+    def clamps(self) -> list[Item]:
+        clamp = self.shop.tools.clamp
+        return [
+            tool_item(
+                clamp, spot.point,
+                axes(spot.inwards, torch.linalg.cross(vector(0, 0, 1), spot.inwards), vector(0, 0, 1)),
+                slide={"upper jaw": vector(0, 0, spot.gap - clamp.model_gap)},
+            )
+            for spot in self.clamp_spots
+        ]
+
+    def in_view(self, point: Tensor) -> bool:
+        """Whether a tool standing at this point can be seen past the wood."""
+        steps = torch.linspace(5, 600, 60, dtype=torch.float64)
+        line = point + vector(0, 0, 60) + steps[:, None] * vector(*TOWARDS_VIEWER)
+        for solid in (Solid.around(self.corners(name)) for name in self.parts):
+            level = (line[:, 2] > solid.low) & (line[:, 2] < solid.high)
+            if (level & all_inside(solid.outline, line)).any():
+                return False
+        return True
+
     def space_above(self, point: Tensor) -> float:
         """Free height above a point before another part gets in the way."""
         space = math.inf
         for name in self.parts:
             corners = self.corners(name)
             low = corners[:, 2].min().item()
-            if low > point[2] + 1 and _inside(_outline(corners), point):
+            if low > point[2] + 1 and _inside(outline(corners), point):
                 space = min(space, low - point[2].item())
         return space
 
 
-def _outline(corners: Tensor) -> Tensor:
-    """The convex outline of some points seen from above, anticlockwise."""
-    points = sorted({(round(x, 4), round(y, 4)) for x, y, _ in corners.tolist()})
-
-    def half(sequence):
-        chain = []
-        for p in sequence:
-            while len(chain) > 1 and _cross(chain[-2], chain[-1], p) <= 0:
-                chain.pop()
-            chain.append(p)
-        return chain[:-1]
-
-    return torch.tensor(half(points) + half(reversed(points)), dtype=torch.float64)
-
-
-def _cross(o, a, b) -> float:
-    return float((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]))
-
-
-def _inside(outline: Tensor, point: Tensor) -> bool:
-    return all(_cross(a, b, point) > 0 for a, b in zip(outline, outline.roll(-1, 0)))
-
-
-def _shared_area(a: Tensor, b: Tensor) -> Tensor:
-    """Clip one level outline by another."""
-    height = a[0, 2].item()
-    shape = [tuple(p) for p in _outline(a).tolist()]
-    edges = _outline(b).tolist()
-    for start, end in zip(edges, edges[1:] + edges[:1]):
-        clipped = []
-        for p, q in zip(shape, shape[1:] + shape[:1]):
-            dp, dq = _cross(start, end, p), _cross(start, end, q)
-            if dp >= 0:
-                clipped.append(p)
-            if dp * dq < 0:
-                t = dp / (dp - dq)
-                clipped.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
-        shape = clipped
-    return torch.tensor([(x, y, height) for x, y in shape], dtype=torch.float64)
+def _inside(shape: Tensor, point: Tensor) -> bool:
+    return bool(all_inside(shape, point))
 
 
 class Method(ABC):
-    """How one way of joining is explained. Order matters: glue comes before screws."""
+    """How one way of joining is explained. Order matters: glue comes before screws.
 
-    def __init__(self, setup: Setup) -> None:
-        self.setup, self.tools = setup, setup.shop.tools
+    ``prepare`` has whatever is easier before any glue is spread.
+
+    ``later`` has the setups for when the same is done again.
+    """
+
+    def __init__(self, setup: Setup, later: Sequence[Setup] = ()) -> None:
+        self.setup, self.later, self.tools = setup, later, setup.shop.tools
 
     @abstractmethod
     def needs(self, step: JoinStep) -> list[Need]: ...
+
+    def prepare(self) -> list[Action]:
+        return []
 
     @abstractmethod
     def actions(self) -> list[Action]: ...
@@ -667,7 +721,7 @@ class Method(ABC):
 
 
 class GlueMethod(Method):
-    """Spread the glue, then press the parts together."""
+    """Spread the glue, press the parts together, then clamp them, because wet glue is slippery."""
 
     def needs(self, step: JoinStep) -> list[Need]:
         return []
@@ -714,11 +768,39 @@ class GlueMethod(Method):
             ),
             Action(
                 "Press",
-                f"{press} Wipe off any extra glue.",
+                press,
                 Scene([*setup.items(move=move, by=by), pressed], arrows,
                       [setup.corners(n) for n in (*setup.tops, *setup.under)]),
             ),
+            self._clamp(areas),
         ]
+
+    def _clamp(self, areas: list[Tensor]) -> Action:
+        setup, spots = self.setup, self.setup.clamp_spots
+        joints = len(setup.connections)
+        what = {1: "the joint", 2: "both joints"}.get(joints, "the two outer joints")
+        if all(spot.on_bench for spot in spots):
+            what += " to the bench"
+        it = "it" if len(spots) == 1 else "them"
+        caption = f"Clamp {what}, so that nothing can slide. Wipe off any extra glue."
+        if setup.hangs_off_bench:
+            caption += f" Let the wood hang over the edge of the bench to fit {it} on."
+        elif not setup.benches and any(spot.point[2] < LOWER_JAW for spot in spots):
+            caption += f" Lift the wood a little to fit {it} on."
+        if not setup.screw_tops():
+            caption += f" Leave {it} on until the glue is dry."
+        elif not setup.first_screws:
+            caption += (
+                f" There's no room to drill beside {it}, so leave {it} until the glue sets, "
+                f"for as long as the bottle says. Then take {it} off."
+            )
+        clamps = setup.clamps()
+        items = setup.items()[len(setup.furniture) if setup.hangs_off_bench else 0 :]
+        around = [area + vector(x, y, 0) for area in areas for x in (-90, 90) for y in (-90, 90)]
+        return Action(
+            "Clamp", caption, Scene([*items, *clamps], (), [*around, *(item.mesh.points for item in clamps)]),
+            (self.tools.clamp,),
+        )
 
     def check(self) -> str:
         return "There are no gaps in the joint."
@@ -747,11 +829,19 @@ def _wavy_line(area: Tensor) -> list[Tensor]:
 
 
 class ScrewMethod(Method):
-    """Mark each place, drill pilot holes, then drive the screws."""
+    """Mark each place while the parts are dry, drill pilot holes, then drive the screws."""
 
-    def __init__(self, setup: Setup) -> None:
-        super().__init__(setup)
+    def prepare(self) -> list[Action]:
+        return [self._mark()]
+
+    def __init__(self, setup: Setup, later: Sequence[Setup] = ()) -> None:
+        super().__init__(setup, later)
         self.tops = setup.screw_tops()
+        # Clamps stay on until a screw holds each joint, if there is room to drill.
+        self.first = setup.first_screws or list(range(len(self.tops)))
+        self.clamps = setup.clamps() if setup.first_screws else []
+        # Show one that isn't hidden behind the wood, if there is one.
+        self.shown = next((i for i in self.first if setup.in_view(self.tops[i][1])), self.first[0])
         joint = self.tops[0][0]
         self.length, self.diameter = (number(v) for v in joint.params[3:])
 
@@ -778,16 +868,19 @@ class ScrewMethod(Method):
     def _mark(self) -> Action:
         """Measure each mark, unless another one is the same distance in."""
         setup, notes = self.setup, []
+        focus = [vector(x, y, 0) + top for _, top in self.tops for x in (-90, 90) for y in (-60, 60)]
         groups: dict[tuple[str, int, int], list[str]] = {}
+        marks = [top for _, top in self.tops]
         for count, (joint, top) in enumerate(self.tops, 1):
             (end, end_way, end_side), (edge, edge_way, edge_side) = self._distances(joint, top)
             on = setup.shop.letter(next(c.a for c in setup.connections if joint in c.joints))
             key = on, round(end), round(edge)
             if key not in groups:
                 notes += [
-                    Measure(top, top + end_way * end, -edge_way, mm(end), gap=26),
-                    Measure(top, top + edge_way * edge, -end_way, mm(edge), gap=26),
+                    Measure(top, top + end_way * end, -edge_way, mm(end), gap=26, avoid=marks),
+                    Measure(top, top + edge_way * edge, -end_way, mm(edge), gap=26, avoid=marks),
                 ]
+                focus += [top + end_way * (end + 30), top + edge_way * (edge + 30)]
                 groups[key] = [
                     f"On {on}, mark {mm(end)} from the {side_name(end_side)} end and "
                     f"{mm(edge)} from the {side_name(edge_side)} edge."
@@ -796,30 +889,43 @@ class ScrewMethod(Method):
                 groups[key].append("")
             notes.append(Mark(top, str(count) if len(self.tops) > 1 else ""))
         texts = [
-            text[0] + (f" Mark all {len(text)} places the same distance in." if len(text) > 1 else "")
+            text[0] + (
+                f" Mark {'both' if len(text) == 2 else f'all {len(text)}'} places the same distance in."
+                if len(text) > 1 else ""
+            )
             for text in groups.values()
         ]
         return Action(
             "Mark", " ".join(texts),
-            Scene(setup.items(), notes, [setup.corners(n) for n in setup.tops]),
+            Scene(setup.items(), notes, focus),  # Close to the marks, as the part may be long.
             (self.tools.tape, self.tools.pencil),
         )
 
     def _room(self, needed: float, tool: str) -> str:
-        space = min(self.setup.space_above(top) for _, top in self.tops)
-        return "" if space >= needed else f" Only {space:.0f} mm of space above, so use a short {tool}."
+        first, later = (
+            min((one.space_above(top) for one in setups for _, top in one.screw_tops()), default=math.inf)
+            for setups in ([self.setup], self.later)
+        )
+        space = min(first, later)
+        if space >= needed:
+            return ""
+        start = "Only" if first < needed else "Later ones have only"
+        return f" {start} {space:.0f} mm of space above, so use a short {tool}."
 
     def _close_up(self, tool: Item) -> list[Tensor]:
-        top = self.tops[0][1]
+        top = self.tops[self.shown][1]
         around = [top + vector(x, y, z) for x in (-110, 110) for y in (-70, 70) for z in (-30, 0)]
         return [*around, tool.mesh.points]
 
     def actions(self) -> list[Action]:
         setup, tools = self.setup, self.tools
-        top = self.tops[0][1]
-        many = len(self.tops) > 1
+        top = self.tops[self.shown][1]
+        many = len(self.first) > 1
         hole = lathe([(self.diameter * 0.45, 0), (self.diameter * 0.45, 0.5)], HOLE, 16)
-        holes = [Item(hole.moved(t), look="colour") for _, t in self.tops]
+        holes = [Item(hole.moved(self.tops[i][1]), look="colour") for i in self.first if i != self.shown]
+        rest = [i for i in range(len(self.tops)) if i not in self.first]
+        near = [i for i in rest if (self.tops[i][1] - top).norm() < 200]
+        waiting = [Mark(self.tops[i][1], str(i + 1)) for i in near]
         towards_you = axes(vector(0.35, 0.94, 0), vector(-0.94, 0.35, 0), vector(0, 0, 1))
         # The bit is shown part of the way into the wood.
         drill = tool_item(tools.drill, top - vector(0, 0, 14), towards_you)
@@ -828,20 +934,29 @@ class ScrewMethod(Method):
         driver = tool_item(tools.screwdriver, top + vector(0, 0, stick_out))
         handle = top + vector(0, 0, stick_out + 150)
         them = "each mark" if many else "the mark"
+        clamps, off = self.clamps, ""
+        if clamps:
+            off = f" Then take the clamp{'s' if len(clamps) > 1 else ''} off"
+            off += (
+                "." if not rest else ", and drill and screw the other mark." if len(rest) == 1
+                else f", and drill and screw the other {len(rest)} marks."
+            )
+        if rest:
+            numbers = " and ".join(filter(None, (", ".join(str(i + 1) for i in self.first[:-1]), str(self.first[-1] + 1))))
+            them = f"mark{'s' if many else ''} {numbers}, clear of the clamp{'s' if len(clamps) > 1 else ''}"
         return [
-            self._mark(),
             Action(
                 "Drill",
                 f"Drill a thin pilot hole {self.length:.0f} mm deep at {them}. Tape on the bit shows when to stop."
                 + self._room(tools.drill.length, "drill"),
-                Scene([*setup.items(), *holes[1:], drill], (), self._close_up(drill)),
+                Scene([*setup.items(), *clamps, *holes, drill], waiting, self._close_up(drill)),
                 (tools.drill,),
             ),
             Action(
                 "Screw",
                 f"Turn {'each screw' if many else 'the screw'} clockwise until its head is level with the wood."
-                + self._room(tools.screwdriver.length + self.length, "screwdriver"),
-                Scene([*setup.items(), *holes[1:], screw, driver], [Turn(handle, 34)], self._close_up(driver)),
+                + self._room(tools.screwdriver.length + self.length, "screwdriver") + off,
+                Scene([*setup.items(), *clamps, *holes, screw, driver], [Turn(handle, 34), *waiting], self._close_up(driver)),
                 (tools.screwdriver,),
             ),
         ]
@@ -858,39 +973,47 @@ def _letters(shop: Workshop, names: Sequence[str]) -> str:
 
 
 class JoinGuide(Guide):
-    """Line the parts up, then follow each method, repeat on the other side, check."""
+    """Line the parts up, then follow each method, repeat along the row and on the other side, check.
+
+    ``rows`` has a row of setups, one for each copy, or two rows if the sides are done separately.
+    """
 
     step: JoinStep
 
     def __init__(self, shop: Workshop, step: JoinStep) -> None:
         super().__init__(shop, step)
         first = step.connections[0]
-        # Two sides that share the top part, such as a shelf, are done at once.
-        together = all(c.a == first.a for c in step.connections)
-        groups = [step.connections] if together else step.sides
-        self.setups = [self._lay_out(group) for group in groups]
+        done: list[Connection] = []
+        self.rows: list[list[Setup]] = []
+        for row in step.rows:
+            self.rows.append([])
+            for group in row:
+                self.rows[-1].append(self._lay_out(group, done))
+                done += group
+        if not all(setup.benches for row in self.rows for setup in row):
+            # It gets too big for the bench on the way, so do it all on the floor.
+            self.rows = [[replace(one, places=(), furniture=()) for one in row] for row in self.rows]
+        self.first = self.rows[0][0]
         kinds = {joint.kind for joint in first.joints}
         unknown = kinds - set(METHODS)
         if unknown:
             raise ValueError(f"There is no guide yet for joining with: {', '.join(unknown)}")
-        self.methods = [method(self.setups[0]) for kind, method in METHODS.items() if kind in kinds]
+        self.methods = [
+            method(self.first, self.rows[0][1:]) for kind, method in METHODS.items() if kind in kinds
+        ]
 
-    def _lay_out(self, connections: tuple[Connection, ...]) -> Setup:
-        """Turn the work so that you press, drill and screw straight down."""
+    def _lay_out(self, connections: tuple[Connection, ...], done: Sequence[Connection]) -> Setup:
+        """Turn the work so that you press, drill and screw straight down.
+
+        ``done`` has the joints already made in this step.
+        """
         shop, joint = self.shop, connections[0].joints[0]
         names = {n for c in connections for n in (c.a, c.b)}
-        present = shop.joined_to(*names)
+        present = shop.joined_to(*names, also=done)
         # Mirrored sides made separately may not be joined up yet.
         parts = {n: p for n, p in shop.project.parts.items() if n in present}
         up = -joint.parts[0].faces[joint.faces[0]].normal.detach().double()
-        if up[2] > 0.999:
-            rotation = IDENTITY
-        else:
-            # Lie it down, with the top of the piece to the right.
-            x = vector(0, 0, 1) if up[2].abs() < 0.999 else vector(1, 0, 0)
-            x = x - (x @ up) * up
-            x = x / x.norm()
-            rotation = torch.stack((x, torch.linalg.cross(up, x), up))
+        rotation = lying(up)
         corners = torch.cat([p.corners for p in parts.values()]).detach().double() @ rotation.mT
         low, high = corners.amin(0), corners.amax(0)
         shift = -(low + high) / 2
@@ -901,8 +1024,8 @@ class JoinGuide(Guide):
         furniture = tuple(
             tool_item(bench, vector(x, y, 0), hide=("front pegs", "back pegs")) for bench, x, y in places
         )
-        new = tuple(n for n in parts if shop.joined_to(n) == {n} and n in names)
-        return Setup(shop, connections, pose, parts, new, tuple(bench for bench, _, _ in places), furniture)
+        new = tuple(n for n in parts if shop.joined_to(n, also=done) == {n} and n in names)
+        return Setup(shop, connections, pose, parts, new, tuple(places), furniture)
 
     def _choose_benches(
         self, parts: dict[str, PlacedBoard], pose: Pose, size: tuple[float, float, float]
@@ -972,36 +1095,37 @@ class JoinGuide(Guide):
     # The pattern.
 
     def _plain_name(self, name: str) -> str:
-        mirror = self.step.mirror
+        mirror, repeat = self.step.mirror, self.step.repeat
         for side in (mirror.side, mirror.other_side) if mirror is not None else ():
             name = name.removeprefix(f"{side} ")
-        return name
-
-    def _both(self) -> bool:
-        return len(self.setups) > 1
+        return name[:-2] if repeat is not None and repeat.applies_to(name) else name
 
     def title(self) -> str:
         def label(names: Sequence[str]) -> str:
             labels = (f"{self._plain_name(n)} ({self.shop.letter(n)})" for n in names)
             return " and ".join(dict.fromkeys(labels))
 
-        setup = self.setups[0]
+        setup = self.first
         if setup.top_is_loose or setup.under[0] not in setup.new:
             return f"Join {label(setup.tops)} to {label(setup.under)}"
         return f"Join {label(setup.under)} to {label(setup.tops)}"
 
     def badge(self) -> str:
-        return "x2, mirrored" if self._both() else ""
+        count = sum(len(row) for row in self.rows)
+        return "" if count == 1 else f"x{count}{', mirrored' if len(self.rows) > 1 else ''}"
+
+    def clamps(self) -> int:
+        return max(1, len(self.first.clamp_spots))
 
     def place(self) -> str:
-        setup = self.setups[0]
+        setup = self.first
         where = on_benches(setup.benches) if setup.benches else "On the floor"
         on_its_side = not setup.benches and setup.pose.rotation[2, 2] < 0.999
         return f"{where}, lying on its side" if on_its_side else where
 
     def needs(self) -> list[Need]:
         counts: dict[str, int] = {}
-        for setup in self.setups:
+        for setup in (one for row in self.rows for one in row):
             for name in setup.new:
                 key = self.shop.letter(name)
                 counts[key] = counts.get(key, 0) + 1
@@ -1050,33 +1174,90 @@ class JoinGuide(Guide):
         return caption, Scene(setup.items(move=tops, by=by), notes, focus)
 
     def prepare(self) -> list[Action]:
-        caption, scene = self._line_up(self.setups[0])
+        caption, scene = self._line_up(self.first)
         if any(isinstance(m, GlueMethod) for m in self.methods):
             caption += " Draw around the joint, so that you can find the place again."
         tools = (self.tools.tape, self.tools.pencil) if any(
             isinstance(n, Measure) for n in scene.notes
         ) else ()
-        return [Action("Line up", caption, scene, (*self.setups[0].benches, *tools))]
+        line_up = Action("Line up", caption, scene, (*self.first.benches, *tools))
+        return [line_up, *(action for method in self.methods for action in method.prepare())]
 
     def perform(self) -> list[Action]:
         return [action for method in self.methods for action in method.actions()]
 
-    def repeat(self) -> Action | None:
-        if not self._both():
-            return None
-        _, scene = self._line_up(self.setups[1])
-        side = self.step.mirror.other_side
-        turn = "Turn it over and do" if set(self.setups[0].parts) & set(self.setups[1].parts) else "Do"
-        return Action(
-            "Repeat", f"{turn} the same for the {side} side. It is a mirror image, so look carefully.",
-            scene,
-        )
+    def repeat(self) -> list[Action]:
+        actions, row = [], self.rows[0]
+        if len(row) > 1:
+            actions.append(self._along_the_row())
+        if len(self.rows) > 1:
+            other = self.rows[1]
+            scene = self._row_scene(other) if len(other) > 1 else self._line_up(other[0])[1]
+            turn = "Turn it over and do" if set(row[-1].parts) & set(other[0].parts) else "Do"
+            again = "it all again" if len(other) > 1 else "the same"
+            actions.append(Action(
+                "Repeat", f"{turn} {again} for the {self.step.mirror.other_side} side. "
+                "It is a mirror image, so look carefully.", scene,
+            ))
+        return actions
+
+    def _shares_a_part(self) -> bool:
+        """Whether every copy is joined to the same part, so that you must measure how far apart they go."""
+        return not all(map(self.step.repeat.applies_to, (*self.first.tops, *self.first.under)))
+
+    def _along_the_row(self) -> Action:
+        row, by = self.rows[0], vector(*map(number, self.step.repeat.by))
+        others = "the other one" if len(row) == 2 else f"the other {len(row) - 1}"
+        caption, tools = f"Do the same with {others}", ()
+        second = row[1]
+        if self.first.top_is_loose and not second.top_is_loose and second.under[0] in second.new:
+            top = _letters(self.shop, second.tops)
+            caption += f", sliding {'it' if len(row) == 2 else 'each one'} under {top}"
+        if self._shares_a_part():
+            ways = [by * axis for axis in IDENTITY if (by * axis).norm() > 0.5]
+            words = " and ".join(f"{mm(way.norm().item())} nearer the {side_name(way)}" for way in ways)
+            caption += f". " + (
+                f"It goes {words}." if len(row) == 2 else f"Each one goes {words} than the last."
+            )
+            tools = (self.tools.tape,)
+        elif set(self.first.parts) & set(row[-1].parts):
+            caption += f". Work from the {side_name(-by)} to the {side_name(by)}."
+        else:
+            caption += "."
+        return Action("Repeat", caption, self._row_scene(row), tools)
+
+    def _row_scene(self, row: list[Setup]) -> Scene:
+        """Everything after the first in a row, and how far apart they go."""
+        last, repeat = row[-1], self.step.repeat
+        shown = replace(last, connections=tuple(
+            c for setup in row[1:] for c in setup.connections if {c.a, c.b} <= set(last.parts)
+        ))
+        name = next(n for n in (*row[0].under, *row[0].tops) if repeat.applies_to(n))
+        notes: list[Note] = []
+        if self._shares_a_part():
+            here, there = last.corners(name).amin(0), last.corners(repeat.rename(name, 1)).amin(0)
+            here[2] = there[2] = max(last.corners(n)[:, 2].max().item() for n in last.parts)
+            for axis in (0, 1):
+                end = here.clone()
+                end[axis] = there[axis]
+                size = (end - here).norm().item()
+                if size > 0.5:
+                    away = vector(0, -1, 0) if axis == 0 else vector(-1, 0, 0)
+                    notes.append(Measure(here, end, away, mm(size), gap=48))  # Clear of the letters.
+        return Scene(shown.items(), notes, [last.corners(n) for n in last.parts])
 
     def check(self) -> Action:
         caption = " ".join(method.check() for method in self.methods)
-        separate = self._both() and not set(self.setups[0].parts) & set(self.setups[1].parts)
+        # Show everything as it ends up, side by side if it isn't all joined together yet.
+        finished: list[Setup] = []
+        for row in reversed(self.rows):
+            made = [c for setup in row for c in setup.connections]
+            for setup in reversed(row):
+                if not any(set(setup.parts) & set(other.parts) for other in finished):
+                    connections = tuple(c for c in made if {c.a, c.b} <= set(setup.parts))
+                    finished.insert(0, replace(setup, connections=connections))
         items = []
-        for index, setup in enumerate(self.setups if separate else self.setups[:1]):
+        for index, setup in enumerate(finished):
             corners = torch.cat([setup.corners(n) for n in setup.parts])
             depth = (corners[:, 1].max() - corners[:, 1].min()).item()
             offset = vector(0, -index * (depth + 90), 0)

@@ -1,0 +1,132 @@
+"""Glued joints must be clamped, so a design where that is impossible is refused."""
+
+import pytest
+import torch
+
+from woodtorch import Board, Glue, Project, Screw, TenonSaw, Toolbox, instructions_html, rotation
+from woodtorch.clamping import BAR, Solid, find_spot
+from woodtorch.guides import make_cards
+
+
+def f64(value):
+    return torch.tensor(value, dtype=torch.float64)
+
+
+def batten_on_panel(y, *, glue=True, at=None, width=40, benches=None):
+    """A short batten lying on a wide panel, with its middle ``y`` from the front edge."""
+    project, saw = Project("Panel", benches), TenonSaw(0.5)
+    panel, _ = project.cut(saw, project.add_stock("panel board", Board(1200, 600, 20, "pine")), 1000, name="panel")
+    batten, _ = project.cut(saw, project.add_stock("batten board", Board(900, width, 20, "pine")), 200, name="batten")
+    project.place("panel", panel, (0, 0, 0))
+    project.place("batten", batten, (400, y - width / 2, 20))
+    screws = {"screw": Screw(35, 4), "at": [(x, y, 20) for x in at]} if at else {}
+    project.join("batten", "panel", glue=Glue() if glue else None, **screws)
+    return project
+
+
+def actions(project):
+    *_, (_, card) = make_cards(project)
+    return {action.name: action for action in card.actions}
+
+
+def test_a_joint_out_of_reach_can_not_be_glued():
+    batten_on_panel(60)
+    with pytest.raises(ValueError, match="A clamp can't reach the glued joint between 'batten' and 'panel'.*slippery"):
+        batten_on_panel(300)
+    batten_on_panel(300, glue=False, at=[450, 550])  # Screws alone don't slide.
+
+
+def test_a_refused_joint_leaves_the_project_unchanged():
+    project = batten_on_panel(300, glue=False, at=[450])
+    project.place("lid", project.parts["batten"].board, (400, 280, -20))
+    with pytest.raises(ValueError, match="A clamp can't reach"):
+        project.join("lid", "panel", glue=Glue())
+    assert len(project.joins) == 1
+
+
+def test_wood_that_is_too_tall_can_not_be_clamped():
+    project, saw = Project("Table"), TenonSaw(0.5)
+    board = project.add_stock("board", Board(2000, 90, 20, "pine"))
+    leg, board = project.cut(saw, board, 700, name="leg")
+    top, _ = project.cut(saw, board, 400, name="top")
+    project.place("leg", leg, (20, 0, 0), rotation("y", -90))
+    project.place("top", top, (0, 0, 700))
+    with pytest.raises(ValueError, match="less than 140 mm thick"):
+        project.join("top", "leg", glue=Glue())
+
+
+def test_a_clamp_must_reach_in_every_design_of_a_batch():
+    batten_on_panel(f64([50.0, 60.0]))
+    with pytest.raises(ValueError, match="A clamp can't reach"):
+        batten_on_panel(f64([60.0, 300.0]))
+
+
+def test_other_wood_can_be_in_the_way():
+    area = f64([[0, 0, 0], [40, 0, 0], [40, 40, 0], [0, 40, 0]])
+
+    def block(x, y, wide, deep, low, high):
+        return Solid(f64([[x, y], [x + wide, y], [x + wide, y + deep], [x, y + deep]]), low, high)
+
+    pieces = [block(0, 0, 40, 40, -20, 0), block(0, 0, 40, 40, 0, 20)]
+    spot = find_spot(area, 20, -20, pieces)
+    assert spot.gap == 40 and spot.inwards.tolist() == [0, 1, 0]  # From the front if it can.
+    front = block(-200, -60, 400, 20, -200, 200)
+    assert find_spot(area, 20, -20, [*pieces, front]).inwards.tolist() != [0, 1, 0]
+    walls = [front, block(-200, 80, 400, 20, -200, 200), block(-60, -40, 20, 120, -200, 200), block(80, -40, 20, 120, -200, 200)]
+    assert find_spot(area, 20, -20, [*pieces, *walls]) is None
+
+
+def test_the_drill_is_kept_clear_of_the_whole_clamp():
+    # With screws well apart, the clamp goes between them and stays on for both.
+    project = batten_on_panel(60, at=[420, 580])
+    done = actions(project)
+    assert list(done) == ["Line up", "Mark", "Glue", "Press", "Clamp", "Drill", "Screw", "Check"]
+    assert "at each mark" in done["Drill"].caption
+    assert done["Screw"].caption.endswith("Then take the clamp off.")
+
+
+def test_a_screw_under_the_clamp_goes_in_last():
+    # The clamp comes from the front, so its arm passes over the nearer screw.
+    project, saw = Project("Cleat"), TenonSaw(0.5)
+    side, _ = project.cut(saw, project.add_stock("side board", Board(900, 184, 20, "pine")), 600, name="side")
+    cleat, _ = project.cut(saw, project.add_stock("cleat board", Board(900, 40, 40, "pine")), 184, name="cleat")
+    project.place("cleat", cleat, (300, 0, 0), rotation("z", 90))
+    project.place("side", side, (0, 0, 40))
+    project.join("side", "cleat", glue=Glue(), screw=Screw(45, 4), at=[(280, 40, 40), (280, 144, 40)])
+    done = actions(project)
+    assert "at mark 2, clear of the clamp" in done["Drill"].caption
+    assert "Then take the clamp off, and drill and screw the other mark." in done["Screw"].caption
+
+
+def test_a_joint_with_no_room_to_drill_waits_for_the_glue():
+    done = actions(batten_on_panel(60, at=[500]))  # Here there is room further along the batten.
+    assert "no room" not in done["Clamp"].caption and "at the mark" in done["Drill"].caption
+    small = Project("Lap")
+    saw = TenonSaw(0.5)
+    piece, _ = small.cut(saw, small.add_stock("board", Board(900, 40, 20, "pine")), 300, name="piece", times=2)
+    small.place("lower", piece, (0, 0, 0))
+    small.place("upper", piece, (40, 0, 20), rotation("z", 90))
+    small.join("upper", "lower", glue=Glue(), screw=Screw(35, 4), at=[(20, 20, 20)])
+    done = actions(small)
+    assert "leave it until the glue sets" in done["Clamp"].caption
+    assert "clamp" not in done["Drill"].caption + done["Screw"].caption
+
+
+def test_glue_alone_stays_clamped_until_it_is_dry():
+    done = actions(batten_on_panel(60))
+    assert "Leave it on until the glue is dry." in done["Clamp"].caption
+
+
+def test_screws_alone_are_not_clamped():
+    assert "Clamp" not in actions(batten_on_panel(300, glue=False, at=[450]))
+
+
+def test_gluing_without_a_clamp_stops_the_instructions():
+    with pytest.raises(ValueError, match="This needs a clamp"):
+        instructions_html(batten_on_panel(60, benches=Toolbox(clamp=None)))
+
+
+def test_the_reach_is_about_right():
+    batten_on_panel(BAR - 5, width=20)
+    with pytest.raises(ValueError, match="A clamp can't reach"):
+        batten_on_panel(BAR + 30, width=20)

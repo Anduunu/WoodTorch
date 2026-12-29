@@ -35,7 +35,8 @@ _FILES = {
     "/studio.js": (_HERE / "page" / "studio.js", "text/javascript; charset=utf-8"),
     "/ideas.js": (_HERE / "page" / "ideas.js", "text/javascript; charset=utf-8"),
     "/pencil.js": (_HERE / "page" / "pencil.js", "text/javascript; charset=utf-8"),
-    "/caveat.woff": (Path(find_spec("woodtorch").origin).with_name("fonts") / "caveat.woff", "font/woff"),
+    "/comic-mono.woff": (Path(find_spec("woodtorch").origin).with_name("fonts") / "comic-mono.woff", "font/woff"),
+    "/comic-mono-bold.woff": (Path(find_spec("woodtorch").origin).with_name("fonts") / "comic-mono-bold.woff", "font/woff"),
 }
 _PAGE_RULES = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"
 _BOOKLET_RULES = (

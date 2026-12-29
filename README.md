@@ -58,12 +58,23 @@ This advice comes from workshop rules of thumb, not strength calculations.
 For everything WoodTorch can do so far, see
 [examples/shelves.py](examples/shelves.py). It designs a
 set of shelves and writes a printable booklet to `output/shelves.html`, with a
-picture for every small action. Pieces are cut only when they are needed. It takes
-under a minute:
+picture for every small action. Pieces are cut only when they are needed, but matching
+pieces are all cut at once. It takes under a minute:
 
 ```
 python examples/shelves.py
 ```
+
+If you repeat work in the design, the instructions explain it once. For example, this
+places and joins five matching shelves, in one step:
+
+```python
+with project.repeated(5, by=(0, 0, 340)):  # Each is 340 mm above the last.
+    project.place("shelf 1", shelf, position)
+    project.join("shelf 1", ["left batten 1", "right batten 1"], glue=glue)
+```
+
+See [examples/tall_shelves.py](examples/tall_shelves.py) for the rest of it.
 
 ## The Studio
 

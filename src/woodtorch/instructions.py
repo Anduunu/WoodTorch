@@ -18,20 +18,22 @@ from woodtorch.guides import (
 from woodtorch.mesh import vector
 from woodtorch.project import CutStep, Project
 from woodtorch.render import WHITE, Item, Scene
-from woodtorch.tools import Tool
+from woodtorch.tools import Clamp, Tool
 
 _STYLE = Path(__file__).with_name("booklet.css")
-_FONT = Path(__file__).with_name("fonts") / "caveat.woff"
+_FONTS = {400: "comic-mono.woff", 700: "comic-mono-bold.woff"}
 
 
 def _styles() -> str:
-    """The page styles, with the handwriting font inside so that it works offline."""
-    font = base64.b64encode(_FONT.read_bytes()).decode()
-    return (
-        '@font-face{font-family:"Caveat";font-weight:400 700;'
-        f'src:url(data:font/woff;base64,{font}) format("woff")}}\n'
-        + _STYLE.read_text(encoding="utf-8")
-    )
+    """The page styles, with the lettering inside so that it works offline."""
+    faces = ""
+    for weight, name in _FONTS.items():
+        font = base64.b64encode((_STYLE.with_name("fonts") / name).read_bytes()).decode()
+        faces += (
+            f'@font-face{{font-family:"Comic Mono";font-weight:{weight};size-adjust:72%;'
+            f'src:url(data:font/woff;base64,{font}) format("woff")}}\n'
+        )
+    return faces + _STYLE.read_text(encoding="utf-8")
 
 
 # The page opens with only the plan. Choosing something shows that and hides the rest.
@@ -129,7 +131,7 @@ def _size(board) -> str:
 
 
 def _caption(text: str) -> str:
-    """Escaped text, with measurements in plain type so that no digit is misread."""
+    """Escaped text, with measurements in bold and never split across lines."""
     return re.sub(r"\d+(?:\.\d+)? mm", r'<span class="size">\g<0></span>', escape(text))
 
 
@@ -137,12 +139,16 @@ def _tool_icon(pictures: _Pictures, tool: Tool) -> str:
     return pictures.icon(f"tool {tool.name} {tool.label}", tool_item(tool, vector(0, 0, 0)))
 
 
-def _tool_tiles(pictures: _Pictures, title: str, tools: list[Tool]) -> str:
+def _how_many(tool: Tool, clamps: int) -> str:
+    return f"<b>{clamps}&times;</b> " if isinstance(tool, Clamp) and clamps > 1 else ""
+
+
+def _tool_tiles(pictures: _Pictures, title: str, tools: list[Tool], clamps: int) -> str:
     """A titled group of tools for the front of the booklet, or nothing if it is empty."""
     if not tools:
         return ""
     tiles = "".join(
-        f'<div class="tile">{_tool_icon(pictures, tool)}<b>{escape(tool.name)}</b>'
+        f'<div class="tile">{_tool_icon(pictures, tool)}{_how_many(tool, clamps)}<b>{escape(tool.name)}</b>'
         + (f"<p><i>{escape(tool.label)}</i></p>" if tool.label else "")
         + f"<p>{escape(tool.use)}</p>"
         + (f'<p class="safe">{escape(tool.safety)}</p>' if tool.safety else "")
@@ -160,7 +166,7 @@ def _need(pictures: _Pictures, need: Need) -> str:
 def _step(pictures: _Pictures, count: int, total: int, card: Card, ending: str = "") -> str:
     badge = f'<span class="badge">{escape(card.badge.replace("x", chr(215), 1))}</span>' if card.badge else ""
     get = "".join(_need(pictures, need) for need in card.needs) + "".join(
-        f'<div class="need tool">{_tool_icon(pictures, tool)}{escape(tool.name)}</div>'
+        f'<div class="need tool">{_tool_icon(pictures, tool)}{_how_many(tool, card.clamps)}{escape(tool.name)}</div>'
         for tool in card.tools
         if not tool.everyday  # Listed once, at the front.
     )
@@ -266,10 +272,11 @@ def instructions_html(project: Project, shop_names: Mapping[str, str] | None = N
     for _, card in cards:
         for tool in card.tools:
             tools.setdefault(tool_key(tool), tool)
+    clamps = max((card.clamps for _, card in cards), default=1)
     everyday = [tool for tool in tools.values() if tool.everyday]
     others = [tool for tool in tools.values() if not tool.everyday]
-    tool_groups = _tool_tiles(pictures, "Keep these beside you", everyday) + _tool_tiles(
-        pictures, "You'll also need" if everyday else "You'll need", others
+    tool_groups = _tool_tiles(pictures, "Keep these beside you", everyday, clamps) + _tool_tiles(
+        pictures, "You'll also need" if everyday else "You'll need", others, clamps
     )
     asked_for = {name: shop_names.get(name, "") for name in project.stock}
     stock = Counter((_size(b), b.wood.name, asked_for[name]) for name, b in project.stock.items())

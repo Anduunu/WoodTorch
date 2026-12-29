@@ -3,6 +3,33 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## Glued joints must be clamped (2026-12-29)
+
+- **Decision:** `join` refuses glue where a clamp can't reach. The booklet has a "Clamp" step
+  after pressing. Clamps come off once screws hold the joint. A screw under a clamp goes in
+  last, and if there is no room to drill at all, the glue must set first.
+- **Why:** parts slide on wet glue as soon as you drill. Marking now comes before gluing, so
+  that there is less to do while it is wet.
+- **Left out:** clamps of other sizes, clamping at an angle, and scrap wood to spread the load.
+
+## Lettering is Comic Mono (2026-12-29)
+
+- **Decision:** Comic Mono replaces the handwriting font, Caveat, in the booklet and the Studio.
+- **Why:** the pictures already look like pencil, and joined-up writing on top was too much.
+  Its digits are also clear enough to use for measurements.
+
+## Matching work is done together (2026-12-29)
+
+- **Decision:** steps still come just before they are needed, but matching pieces are cut all
+  at once, from as many boards as it takes. `project.repeated` does the same for joins. The
+  booklet explains a loop once, then says how the others differ.
+- **Why:** a unit with five shelves took 23 steps, and its plan was too much to take in. With
+  loops it takes 5, and needs fewer boards.
+- **Also:** the loops are in the design, and the booklet only follows them. AIs get a tip when
+  matching pieces are cut separately.
+- **Left out:** uneven spacing, a repeat inside a repeat, and spotting matching joins that were
+  written out one by one.
+
 ## AIs must sketch before they design (2026-12-29)
 
 - **Decision:** an AI can only make or change a design from a sketch that the person chose.

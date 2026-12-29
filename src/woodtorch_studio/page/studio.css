@@ -1,8 +1,9 @@
 /* Styles for the Studio. The look, colours and sizes follow booklet.css, so keep them alike.
-   Handwriting is for short things. Advice, problems and numbers stay in plain type. */
-@font-face{font-family:"Caveat";font-weight:400 700;src:url(caveat.woff) format("woff")}
+   Lettering is for short things. Advice, problems and numbers stay in plain type. */
+@font-face{font-family:"Comic Mono";font-weight:400;size-adjust:72%;src:url(comic-mono.woff) format("woff")}
+@font-face{font-family:"Comic Mono";font-weight:700;size-adjust:72%;src:url(comic-mono-bold.woff) format("woff")}
 :root{color-scheme:light;--paper:#faf6ec;--card:#fffdf8;--ink:#33302e;--soft:#6b635c;--line:#cfc5b4;--red:#c42a1a;
---shade:#f3ebda;--edge:#b9a98d;--hand:"Caveat","Segoe Print","Bradley Hand",cursive}
+--shade:#f3ebda;--edge:#b9a98d;--hand:"Comic Mono","Cascadia Mono",Consolas,monospace}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{font:16px/1.4 system-ui,"Segoe UI",sans-serif;color:var(--ink);background:var(--paper);margin:0 auto;max-width:1700px;padding:14px 18px 40px}

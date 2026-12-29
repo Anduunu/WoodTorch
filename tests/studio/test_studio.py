@@ -284,6 +284,24 @@ def test_the_guide_has_a_design_that_works(workspace):
     assert workspace.view()["design"]["sizes"][0] == {"name": "width", "value": 700}
 
 
+def test_matching_pieces_cut_separately_get_a_tip(workspace):
+    """AIs are told to use a loop, and may then change the design without another sketch."""
+    plan = json.loads(GUIDE.split("```json")[1].split("```")[0])
+    slat = next(cut for cut in plan["cuts"] if cut["piece"] == "slat")
+    foot = next(cut for cut in plan["cuts"] if cut["piece"] == "foot")
+    slat["times"] = 1
+    plan["cuts"].append({**slat, "piece": "other slat"})
+    first = next(part for part in plan["parts"] if part["name"] == "slat 1")
+    del first["repeat"]
+    plan["parts"].append({**first, "name": "slat 2", "piece": "other slat", "position": [0, "depth - slat", "slat"]})
+    assert foot["times"] == 2
+    said = workspace.do("save_design", {"plan": plan})
+    assert "TIP: slat and other slat are the same size but are cut separately" in said
+    assert "no problems" not in said and "STILL TO DO" not in said
+    assert workspace.view()["advice"] == []  # The person has nothing to fix.
+    workspace.do_for_ai("edit_design", {"sizes": {"width": 650}})
+
+
 # Rough sketches.
 
 STOOL = {"name": "Stool", "about": "Simple", "boxes": [[0, 0, 400, 300, 200, 20]], "lines": [[0, 0, 0, 300, 0, 400]]}
@@ -722,7 +740,7 @@ def test_adding_a_cad_model(workspace):
 
 
 def test_the_page_and_its_files(server):
-    for path in ("/", "/studio.js", "/pencil.js", "/ideas.js", "/studio.css", "/caveat.woff"):
+    for path in ("/", "/studio.js", "/pencil.js", "/ideas.js", "/studio.css", "/comic-mono.woff", "/comic-mono-bold.woff"):
         assert ask(server, "GET", path)[0] == 200, path
     assert ask(server, "GET", "/../workspace.py")[0] == 404
     assert ask(server, "GET", "/instructions")[0] == 404

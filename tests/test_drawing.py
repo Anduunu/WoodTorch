@@ -1,3 +1,4 @@
+import re
 import struct
 
 import pytest
@@ -9,7 +10,7 @@ from woodtorch.guides import GUIDES, Guide
 from woodtorch.mesh import block, vector
 from woodtorch.project import CutStep, JoinStep
 from woodtorch.instructions import _caption
-from woodtorch.render import Camera, Item, paint
+from woodtorch.render import Camera, Item, Measure, paint
 
 
 def every_tool():
@@ -93,3 +94,18 @@ def test_a_guide_must_prepare_and_perform():
 
     with pytest.raises(ValueError, match="must both prepare and perform"):
         Lazy(Shop(), None).card()
+
+
+def test_a_numbered_mark_never_hides_a_measurement():
+    camera = Camera(torch.stack([vector(0, 0, 0), vector(600, 180, 0)]), 400, 300)
+    start, end, side = vector(20, 40, 0), vector(0, 40, 0), vector(0, 1, 0)
+
+    def label(avoid):
+        drawn = Measure(start, end, side, "20 mm", avoid=avoid).draw(camera)
+        x, y = re.search(r'<text x="([\d.]+)" y="([\d.]+)"', drawn).groups()
+        return float(x), float(y)
+
+    hidden = label([])
+    x, y = camera.spot(vector(20, 80, 0))
+    assert abs(hidden[0] - x) < 40  # Without knowing about the mark, they would overlap.
+    assert label([vector(20, 80, 0)]) != hidden

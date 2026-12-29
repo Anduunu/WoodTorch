@@ -191,6 +191,7 @@ class _Built:
     to_do: str  # What is missing before instructions can be made.
     missing: list[Missing]  # Tools it needs that aren't in the workshop.
     advice: list[str]
+    tips: list[str]  # Ways to make it simpler, for whoever is designing it.
     shop_names: dict[str, str]  # What the person calls each board that the design needs.
 
 
@@ -311,7 +312,7 @@ class Workspace:
         shapes = {entry["name"]: _shape_solid(entry) for entry in state["shapes"]}
         project = self._make_project(state)
         if project is None:
-            return _Built(room, shapes, None, {}, [], "There is no design yet.", [], [], {})
+            return _Built(room, shapes, None, {}, [], "There is no design yet.", [], [], [], {})
         parts = stand(project.parts, **state["stand"])
         problems = [
             {
@@ -349,7 +350,9 @@ class Workspace:
         ]
         shop_names, not_listed = wood_shelf.match(project.stock, state["materials"])
         missing = missing_tools(project, state["chosen"])
-        return _Built(room, shapes, project, parts, problems, to_do, missing, [*not_listed, *advice], shop_names)
+        return _Built(
+            room, shapes, project, parts, problems, to_do, missing, [*not_listed, *advice], project.tips(), shop_names
+        )
 
     @staticmethod
     def _not_owned(state: dict) -> list[str]:
@@ -412,7 +415,7 @@ class Workspace:
         with self._lock:
             built = self._built
             unfinished = built.project is not None and (
-                built.problems or built.to_do or built.missing or built.advice
+                built.problems or built.to_do or built.missing or built.advice or built.tips
             )
             if action.from_sketch and not self._state["picked"] and not unfinished:
                 raise ValueError(
@@ -488,7 +491,8 @@ class Workspace:
                 "they have one or could get one." for missing in built.missing
             ]
             lines += [f"ADVICE: {advice}" for advice in built.advice]
-            if not (built.problems or built.to_do or built.missing or built.advice):
+            lines += [f"TIP: {tip}" for tip in built.tips]
+            if not (built.problems or built.to_do or built.missing or built.advice or built.tips):
                 lines.append("There are no problems.")
         return "\n".join(lines)
 

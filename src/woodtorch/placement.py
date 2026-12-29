@@ -44,6 +44,15 @@ def rotation(axis: str, angle: Number) -> Tensor:
     return torch.stack(entries, dim=-1).unflatten(-1, (3, 3))
 
 
+def _as_point(value: Sequence[Number] | Tensor, like: Tensor) -> Tensor:
+    """Three numbers as a tensor of shape ``(..., 3)``. Tensors are returned unchanged."""
+    if isinstance(value, Tensor):
+        return value
+    if len(value) != 3:
+        raise ValueError("Position must have three coordinates")
+    return torch.stack(torch.broadcast_tensors(*as_tensors(*value, like=like)), dim=-1)
+
+
 @dataclass(frozen=True, eq=False)
 class Face:
     """A flat, four-sided face.
@@ -84,11 +93,7 @@ class PlacedBoard:
         rotation: Tensor | None = None,
     ) -> None:
         dtype, device = board.volume.dtype, board.volume.device
-        if not isinstance(position, Tensor):
-            if len(position) != 3:
-                raise ValueError("Position must have three coordinates")
-            coordinates = as_tensors(*position, like=board.volume)
-            position = torch.stack(torch.broadcast_tensors(*coordinates), dim=-1)
+        position = _as_point(position, board.volume)
         if rotation is None:
             rotation = torch.eye(3)
         if position.shape[-1:] != (3,) or rotation.shape[-2:] != (3, 3):
@@ -134,6 +139,10 @@ class PlacedBoard:
         top = self.position + self.rotation[..., :, 2] * self.board.thickness.unsqueeze(-1)
         unit = torch.eye(3, dtype=self.position.dtype, device=self.position.device)[index]
         return PlacedBoard(self.board, top * signs + 2 * at.unsqueeze(-1) * unit, turned)
+
+    def moved(self, by: Sequence[Number] | Tensor) -> PlacedBoard:
+        """Return this board moved by three distances, without turning it."""
+        return PlacedBoard(self.board, self.position + _as_point(by, self.position), self.rotation)
 
     @property
     def corners(self) -> Tensor:
