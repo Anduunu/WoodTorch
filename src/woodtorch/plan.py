@@ -8,6 +8,7 @@ Angles, including those in formulas, are in degrees.
 from __future__ import annotations
 
 import ast
+import copy
 import operator
 from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
@@ -144,6 +145,102 @@ def plan_sizes(plan: Mapping) -> dict[str, Tensor]:
             raise ValueError(f"{name!r} can't be the name of a size. Use letters and underscores")
         sizes[name] = evaluate(value, sizes)
     return sizes
+
+
+# How to tell the entries in each list apart. Joins have no names, so use what they join.
+_LABELS = {
+    "boards": lambda entry: entry.get("name"),
+    "cuts": lambda entry: entry.get("piece"),
+    "parts": lambda entry: entry.get("name"),
+    "joins": lambda entry: " to ".join(
+        names if isinstance(names, str) else ", ".join(names) for names in (entry["a"], entry["b"])
+    ),
+}
+PLAN_LISTS = tuple(_LABELS)
+
+
+def _which(plan: Mapping, kind: str, which: str | int) -> int:
+    """Where an entry is in one of a plan's lists, from its label or its number."""
+    if kind not in _LABELS:
+        raise ValueError(f"There is no list called {kind!r}. Use: {', '.join(PLAN_LISTS)}")
+    labels = [_LABELS[kind](entry) for entry in _entries(plan, kind)]
+    if not isinstance(which, str):
+        if isinstance(which, bool) or which != int(which) or not 1 <= which <= len(labels):
+            raise ValueError(f"There is no number {which} in {kind}, which has {len(labels)}. Count from 1")
+        return int(which) - 1
+    found = [index for index, label in enumerate(labels) if label == which]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        numbers = " and ".join(str(index + 1) for index in found)
+        raise ValueError(f"Several {kind} are called {which!r}. Say which by its number: {numbers}")
+    known = "; ".join(label for label in labels if label) or "none yet"
+    raise ValueError(f"There is nothing called {which!r} in {kind}. There are: {known}")
+
+
+def _merge_sizes(old: Mapping, given: Mapping) -> dict:
+    """Change, add or (with ``None``) remove sizes. A size can only use those before it, so
+    new ones go just before the next old one in ``given``, or at the end."""
+    merged, new = dict(old), {}
+    for name, value in given.items():
+        if value is None:
+            if name not in merged:
+                raise ValueError(f"There is no size called {name!r} to remove")
+            del merged[name]
+        elif name in merged:
+            merged[name] = value
+            earlier = list(merged).index(name)
+            entries = list(merged.items())
+            merged = dict([*entries[:earlier], *new.items(), *entries[earlier:]])
+            new = {}
+        else:
+            new[name] = value
+    return {**merged, **new}
+
+
+def edit_plan(
+    plan: Mapping, *, name: str | None = None, sizes: Mapping | None = None, mirror: Mapping | None = None,
+    change: Sequence[Mapping] = (), add: Sequence[Mapping] = (), remove: Sequence[Mapping] = (),
+) -> dict:
+    """A copy of a plan with some of it changed. ``build_project`` checks the result.
+
+    - ``sizes``: only the sizes to change or add. ``None`` removes one.
+    - ``change``: each has ``list`` (such as "parts"), ``which`` and ``set``, the fields
+      to change.
+    - ``add``: each has ``list``, ``entry`` and optionally ``before``, as for ``which``.
+    - ``remove``: each has ``list`` and ``which``.
+
+    ``which`` is a board's or part's name, the piece that a cut makes, "a to b" for a join,
+    or a number counting from 1. It always means the plan as it was before any changes.
+    """
+    new = copy.deepcopy(dict(plan))
+    if name is not None:
+        new["name"] = name
+    if mirror is not None:
+        new["mirror"] = dict(mirror)
+    if sizes is not None:
+        new["sizes"] = _merge_sizes(new.get("sizes", {}), sizes)
+    lists = {kind: list(_entries(new, kind)) for kind in PLAN_LISTS}
+    for one in change:
+        index = _which(plan, one["list"], one["which"])
+        lists[one["list"]][index] = {**lists[one["list"]][index], **one["set"]}
+    gone = {(one["list"], _which(plan, one["list"], one["which"])) for one in remove}
+    extra: dict[tuple[str, int], list[Mapping]] = {}
+    for one in add:
+        kind, before = one["list"], one.get("before")
+        if kind not in lists:
+            raise ValueError(f"There is no list called {kind!r}. Use: {', '.join(PLAN_LISTS)}")
+        index = len(lists[kind]) if before is None else _which(plan, kind, before)
+        extra.setdefault((kind, index), []).append(one["entry"])
+    for kind, entries in lists.items():
+        result = []
+        for index in range(len(entries) + 1):
+            result += extra.get((kind, index), [])
+            if index < len(entries) and (kind, index) not in gone:
+                result.append(entries[index])
+        if result or kind in new:
+            new[kind] = result
+    return new
 
 
 def build_project(plan: Mapping, *, toolbox: Toolbox | None = None, saw: TenonSaw | None = None) -> Project:

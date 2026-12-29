@@ -19,9 +19,10 @@ Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` (straight and angled
 through cuts), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
 touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
 and `save_instructions` (a picture-led booklet). `Room` and its shapes describe the
-space, `clashes` finds boards that pass through it or each other, and `build_project`
-makes a project from plain data. `missing_tools` says what a project needs that its toolbox
-lacks. The Studio is a first version of a page for beginners.
+space, and `clashes` finds boards that pass through it or each other. `build_project`
+makes a project from plain data, and `edit_plan` changes part of that data. `missing_tools`
+says what a project needs that its toolbox lacks. The Studio is a first version of a page for
+beginners.
 Not started: screws that collide, fixing to walls, and CAD export. Update this section
 as that changes.
 
@@ -69,8 +70,20 @@ tools. Its tests are in `tests/studio`.
   without the right tools, but instructions can't be made.
 - The wood list stores real sizes. Names such as 1x2 are only labels, because planed wood
   is smaller. Never work out a size from a name without letting the person correct it.
-- No AI provider is built in. The chat uses an `Assistant`, which works through MCP.
+- The chat uses an `Assistant`, which works through MCP. `ClaudeCode` runs the person's own
+  Claude Code if they have it. Never give it more than the Studio's tools, and keep the page
+  working without any AI.
+- Many AI apps cut `guide.md` short when they connect, so its most important advice goes
+  first. `read_guide` gives the rest.
 - `guide.md` teaches AIs how to design. Update it with `plan.py`.
+- Waiting for the AI is the slowest part, so keep what it must read and write short. `edit_design`
+  changes part of a design.
+- AIs must sketch (`sketch_idea`) before making or changing a design, and the person must
+  choose the sketch. Actions marked `from_sketch` enforce this through `do_for_ai`.
+- Work out positions in code, not in the AI. For example, `inside` puts things in an alcove.
+- `server.py` and `mcp.py` must not import `woodtorch` when they load. PyTorch is slow, and
+  the page opens first to say so.
+- `page/ideas.js` draws the rough sketches. They must look rough, never like a finished design.
 - `page/pencil.js` redraws `render.py` on the graphics card, so that the view can be
   turned live. Change both together. The page has no build step and no libraries.
 - The server is only for the person's own computer. Keep its checks on `Host` and

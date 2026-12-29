@@ -8,29 +8,29 @@ from __future__ import annotations
 
 import base64
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from woodtorch_studio.workspace import Workspace
+if TYPE_CHECKING:  # Loading it is slow, and the server shows a page first.
+    from woodtorch_studio.workspace import Workspace
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 GUIDE = Path(__file__).with_name("guide.md").read_text(encoding="utf-8")
 
 
-def _tools() -> list[dict]:
+def _tools(workspace: Workspace) -> list[dict]:
     return [
         {
             "name": name, "description": action.description, "inputSchema": action.schema,
             "annotations": {"readOnlyHint": action.read_only, "destructiveHint": False, "openWorldHint": False},
         }
-        for name, action in Workspace.actions.items() if action.for_ai
+        for name, action in workspace.actions.items() if action.for_ai
     ]
 
 
 def _call(workspace: Workspace, params: dict) -> dict:
     name, arguments = params.get("name"), params.get("arguments") or {}
     try:
-        if name not in Workspace.actions or not Workspace.actions[name].for_ai:
-            raise ValueError(f"There is no tool called {name!r}")
-        result = workspace.do(name, arguments)
+        result = workspace.do_for_ai(name, arguments)
     except ValueError as error:
         return {"content": [{"type": "text", "text": str(error)}], "isError": True}
     if isinstance(result, bytes):
@@ -59,7 +59,7 @@ def answer(workspace: Workspace, request: object) -> dict | None:
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": _tools()}
+        result = {"tools": _tools(workspace)}
     elif method == "tools/call":
         result = _call(workspace, params)
     else:

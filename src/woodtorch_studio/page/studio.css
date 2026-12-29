@@ -50,6 +50,26 @@ input,select,textarea{font:inherit;color:inherit;background:#fff;border:1px soli
 .details>input:hover,.details>input:focus{border-color:var(--edge);background:#fff}
 .empty{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);width:min(430px,calc(100% - 30px));text-align:center;background:var(--card);border:1.5px dashed var(--edge);border-radius:12px;padding:12px 16px}
 .empty p{font:600 23px/1.15 var(--hand);margin-bottom:10px}
+.ideas{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);max-width:calc(100% - 16px);display:flex;align-items:center;gap:8px;background:var(--card);border:1.5px solid var(--ink);border-radius:12px 9px 13px 8px;padding:5px 8px}
+.cards{display:flex;gap:4px;overflow-x:auto;min-width:0}
+.card{flex:none;width:112px;border-color:transparent;background:none;padding:2px 4px;text-align:center}
+.card[aria-pressed=true]{border-color:var(--ink);box-shadow:none}
+.card svg{display:block;width:100%;height:56px}
+.card b{display:block;font:600 18px/1 var(--hand);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.choice{width:150px;flex:none;font-size:13px;line-height:1.25;color:var(--soft)}
+.choice .main{margin-top:5px;padding:3px 10px;font-size:14px}
+.ideas .close{align-self:flex-start;flex:none;padding:0;width:24px;height:24px;line-height:1}
+.sketching .details{max-height:calc(100% - 130px)}
+.stroke{fill:none;stroke:#4a4643;stroke-dasharray:1;animation:stroke .2s linear both}
+@keyframes stroke{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.stroke{animation:none}}
+
+.loading{position:fixed;z-index:1;left:50%;top:32%;transform:translateX(-50%);width:min(400px,92vw);background:var(--card);border:1.5px solid var(--ink);border-radius:14px 10px 16px 9px;padding:18px 22px}
+.loading ul{list-style:none;padding:0;margin:12px 0}
+.loading li{color:var(--soft);padding:2px 0}.loading li::before{content:"○";display:inline-block;width:24px}
+.loading .now{color:var(--ink);font-weight:700}.loading .now::before{content:"✎"}
+.loading .done{color:#1f7a3d}.loading .done::before{content:"✓"}
+[inert]{opacity:.4}
 .message{position:fixed;z-index:5;left:50%;top:76px;transform:translateX(-50%);max-width:min(520px,90%);background:#fdeae6;border:1.5px solid var(--red);border-radius:8px;padding:8px 14px}
 .things button{padding:3px 10px;font-size:14px}
 .warn,.note,.good{border-radius:8px;padding:8px 12px;margin-top:8px}

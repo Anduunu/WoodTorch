@@ -70,7 +70,7 @@ void main() {
 const SCENE_FRAGMENT = `#version 300 es
 precision highp float;
 in vec3 world; in vec3 onBoard; flat in vec3 facing; flat in vec3 paint; flat in float pick;
-uniform float item; uniform bool wood; uniform vec3 size; uniform vec3 towards; uniform float clash;
+uniform float item; uniform bool wood; uniform vec3 size; uniform vec3 towards; uniform float clash, fade;
 layout(location = 0) out vec4 colour; layout(location = 1) out vec4 surface; layout(location = 2) out vec4 place;
 
 // How dark the grain is, as in _grain in render.py.
@@ -88,7 +88,8 @@ float grain(vec3 p) {
 void main() {
   vec3 n = dot(facing, towards) < 0.0 ? -facing : facing;
   vec3 tinted = mix(paint, vec3(0.90, 0.30, 0.22), clash);
-  colour = vec4(tinted, wood ? grain(onBoard) : 0.0);
+  tinted = mix(tinted, vec3(${WHITE}), fade);
+  colour = vec4(tinted, wood ? grain(onBoard) * (1.0 - fade) : 0.0);
   surface = vec4(n, pick * 2.0 + (wood ? 1.0 : 0.0));
   place = vec4(world, item);
 }`;
@@ -212,6 +213,7 @@ export class Sketch {
     this.canvas = canvas;
     this.gl = gl;
     this.items = [];
+    this.fadeWood = false; // While a rough idea is sketched over it.
     this.programs = {
       scene: this._program(SCENE_VERTEX, SCENE_FRAGMENT), shadow: this._program(SHADOW_VERTEX, SHADOW_FRAGMENT),
       lines: this._program(PAGE_VERTEX, LINES_FRAGMENT), pencil: this._program(PAGE_VERTEX, PENCIL_FRAGMENT),
@@ -404,7 +406,7 @@ export class Sketch {
       const change = item.change || NO_CHANGE, { board } = item;
       this._set("scene", {
         change: change.linear, changeNormal: change.normal, shift: change.shift, item: item.number,
-        wood: Boolean(board), clash: item.clash ? 0.55 : 0,
+        wood: Boolean(board), clash: item.clash ? 0.55 : 0, fade: board && this.fadeWood ? 0.72 : 0,
         corner: board ? board.corner : [0, 0, 0], board: board ? board.axes : NO_CHANGE.linear, size: board ? board.size : [1, 1, 1],
       });
       gl.bindVertexArray(item.shape);

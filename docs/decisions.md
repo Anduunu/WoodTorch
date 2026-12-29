@@ -3,6 +3,54 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## AIs must sketch before they design (2026-12-29)
+
+- **Decision:** an AI can only make or change a design from a sketch that the person chose.
+  `do_for_ai` refuses otherwise, except to fix a design that still has problems. Changes are
+  sketched over the design. People can still edit sizes by hand.
+- **Why:** when it was only advice, AIs skipped it for clear requests, and small changes went
+  wrong with nothing to agree on first.
+- **Left out:** sketching changes to the room or the wood list, which are quick to undo.
+
+## The Studio places things in alcoves (2026-12-29)
+
+- **Decision:** `inside` takes the name of a space, and the Studio works out the position.
+- **Why:** an AI measured from the wrong corner, hit the wall, and moved the shelves out in
+  front of the alcove.
+- **Left out:** resizing a design to fit. It is refused with the size it must be under.
+
+## The chat runs Claude Code (2026-12-29)
+
+- **Decision:** if Claude Code is installed, the chat runs it in the background with only the
+  Studio's tools. Haiku sketches, and Sonnet makes and changes designs. This
+  replaces having no AI provider built in.
+- **Why:** beginners shouldn't need a terminal. In one test of each, three sketches took about
+  10 seconds. Haiku's full design was quicker (34 seconds, not 47) but had weak joints.
+- **Left out:** API keys, other providers, and choosing the model on the page.
+
+## Rough sketches come before designs (2026-12-29)
+
+- **Decision:** an AI can send a few ideas as plain boxes and lines, which the page draws
+  stroke by stroke. The person chooses one, and only then is it designed. Sketches aren't
+  checked for clashes, joints or strength.
+- **Why:** most of the wait is the AI writing a full plan. A sketch is far shorter, and
+  choosing first avoids designing the wrong thing.
+- **Left out:** sending each stroke as it is thought of, because every call to a tool adds
+  a wait.
+
+## Designs can be changed a piece at a time (2026-12-29)
+
+- **Decision:** `edit_design` changes, adds or removes named entries, using `edit_plan`.
+- **Why:** sending the whole plan again to fix one joint was slow.
+- **Left out:** choosing the model for other AI apps, because over MCP that is up to the app.
+
+## The page opens before PyTorch loads (2026-12-29)
+
+- **Decision:** the server starts first and loads the slow packages in the background,
+  while the page shows each step. Other requests wait until it is done.
+- **Why:** loading took from 13 to 39 seconds when tested, with nothing to see.
+- **Left out:** a progress bar, because Python can't tell how far through a package it is.
+
 ## Every bench is used (2026-12-29)
 
 - **Decision:** a toolbox can have several benches, and each step uses the first that suits
@@ -48,7 +96,7 @@ left out. Newest first.
 - **Decision:** the Studio is an MCP server, and its chat takes any `Assistant`. The page
   and AIs change a design through the same actions.
 - **Why:** people can use the AI they already have, and nothing works for only one of them.
-- **Left out:** a built-in AI provider, and signing in, until there is an online version.
+- **Left out:** a built-in AI provider (since added), and signing in, until there is an online version.
 
 ## Wood is listed by its real size (2026-12-29)
 
