@@ -1,8 +1,12 @@
-"""The tools that someone owns, and which of them to use for each job."""
+"""The tools in someone's workshop, and which of them to use for each job.
+
+A workshop is plain data: ``tools``, a list of what they own, and ``chosen``, the name of
+the one to use for each job. A job that they have no tool for isn't in ``chosen``.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from woodtorch import tools as t
@@ -37,8 +41,17 @@ def usual_sizes(kind: str) -> dict[str, float]:
     return {name: getattr(KINDS[kind], name) for name in KINDS[kind].sizes}
 
 
+def standard_tool(kind: str) -> dict:
+    return {"name": kind, "kind": kind, "sizes": {}, "model": None}
+
+
 def standard_tools() -> list[dict]:
-    return [{"name": kind, "kind": kind, "sizes": {}, "model": None} for kind in KINDS]
+    return [standard_tool(kind) for kind in KINDS]
+
+
+def new_workshop() -> dict:
+    """What people start with: one of everything that WoodTorch knows about."""
+    return {"tools": standard_tools(), "chosen": {job: kinds[0].name for job, (_, kinds) in JOBS.items()}}
 
 
 def make_tool(entry: Mapping, models: Path) -> t.Tool:
@@ -52,5 +65,6 @@ def make_tool(entry: Mapping, models: Path) -> t.Tool:
     return kind(cad=cad, label=label, **sizes)
 
 
-def make_toolbox(chosen: Mapping[str, t.Tool]) -> t.Toolbox:
-    return t.Toolbox(**{job: tool for job, tool in chosen.items() if job != "saw"})
+def make_toolbox(chosen: Mapping[str, t.Tool], other_benches: Sequence[t.Workbench] = ()) -> t.Toolbox:
+    tools = {job: chosen.get(job) for job in JOBS if job != "saw"}
+    return t.Toolbox(**tools, other_benches=tuple(other_benches))

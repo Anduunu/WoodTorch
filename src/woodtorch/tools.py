@@ -28,7 +28,8 @@ class Tool:
     Subclasses set ``name``, ``use`` (how to use it, in a sentence), ``cad`` and,
     if there is something to watch out for, ``safety``. Set ``everyday`` for tools
     that are always to hand. The booklet lists those once, at the front, instead of
-    on every step. ``sizes`` describes any attributes, in millimetres, that differ
+    on every step. ``kept`` says where it is in a workshop: on the "wall", on "top" of a
+    workbench or on the "floor". ``sizes`` describes any attributes, in millimetres, that differ
     from one real tool to another.
     """
 
@@ -36,6 +37,7 @@ class Tool:
     use: str
     safety: str = ""
     everyday: bool = False
+    kept: str = "wall"
     cad: Path
     label: str = ""  # What its owner calls it.
     sizes: Mapping[str, str] = {}
@@ -67,6 +69,7 @@ class TapeMeasure(Tool):
 
     name = "tape measure"
     use = "Hook the end over the wood and read the number at your mark."
+    kept = "top"
     everyday = True
     cad = MODELS / "tape_measure.step"
 
@@ -116,6 +119,7 @@ class Screwdriver(Tool):
 class GlueBottle(Tool):
     name = "wood glue"
     use = "A thin wavy line is enough. Wipe off any that squeezes out."
+    kept = "top"
     cad = MODELS / "glue_bottle.step"
 
 
@@ -141,6 +145,7 @@ class Workbench(Tool):
     top_length: float
     top_width: float
     top_thickness: float
+    kept = "floor"
     max_work_height = 400.0  # Anything taller is awkward to reach on a bench.
     sizes = {
         "top_length": "Length of the top",
@@ -205,17 +210,34 @@ class Table(Workbench):
 
 @dataclass(frozen=True)
 class Toolbox:
-    """The tools used in the instructions. Swap any of them for your own."""
+    """The tools used in the instructions. Swap any of them for your own.
 
-    bench: Workbench = field(default_factory=FoldingWorkbench)
-    tape: TapeMeasure = field(default_factory=TapeMeasure)
-    pencil: Pencil = field(default_factory=Pencil)
-    square: TrySquare = field(default_factory=TrySquare)
-    ruler: Ruler = field(default_factory=Ruler)
-    clamp: Clamp = field(default_factory=Clamp)
-    drill: Drill = field(default_factory=Drill)
-    screwdriver: Screwdriver = field(default_factory=Screwdriver)
-    glue: GlueBottle = field(default_factory=GlueBottle)
+    Use ``None`` for a tool that you don't have, such as ``Toolbox(clamp=None)``.
+    ``missing_tools`` then says whether a project needs it.
+
+    If you have more than one bench, put the rest in ``other_benches``. Each step uses the
+    first that suits it, starting with ``bench``, and long or wide work goes across two.
+    """
+
+    bench: Workbench | None = field(default_factory=FoldingWorkbench)
+    tape: TapeMeasure | None = field(default_factory=TapeMeasure)
+    pencil: Pencil | None = field(default_factory=Pencil)
+    square: TrySquare | None = field(default_factory=TrySquare)
+    ruler: Ruler | None = field(default_factory=Ruler)
+    clamp: Clamp | None = field(default_factory=Clamp)
+    drill: Drill | None = field(default_factory=Drill)
+    screwdriver: Screwdriver | None = field(default_factory=Screwdriver)
+    glue: GlueBottle | None = field(default_factory=GlueBottle)
+    other_benches: tuple[Workbench, ...] = ()
+
+    @property
+    def benches(self) -> tuple[Workbench, ...]:
+        return (() if self.bench is None else (self.bench,)) + tuple(self.other_benches)
+
+    def bench_for_sawing(self, width: float) -> Workbench | None:
+        """The first bench that can hold a board of this width, by itself or with clamps."""
+        able = [bench for bench in self.benches if self.clamp is not None or bench.grips(width)]
+        return next(iter(able or self.benches), None)
 
 
 class TenonSaw(Tool):

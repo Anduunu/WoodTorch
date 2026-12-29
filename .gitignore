@@ -42,6 +42,9 @@ htmlcov/
 *.safetensors
 *.onnx
 
+# Your own tools, saved by the Studio
+/workshop/
+
 # Files made by the examples
 /output/
 

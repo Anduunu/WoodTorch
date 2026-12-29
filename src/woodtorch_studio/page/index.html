@@ -11,15 +11,20 @@
 <body>
 <header>
   <h1>WoodTorch Studio</h1>
+  <nav class="tabs" aria-label="Pages">
+    <a href="#design">Design</a>
+    <a href="#workshop">Workshop</a>
+  </nav>
   <div class="row">
     <button id="undo" title="Undo the last change">Undo</button>
     <button id="redo" title="Put back what you undid">Redo</button>
     <button id="booklet" class="main">Make instructions</button>
   </div>
 </header>
+<p id="message" class="message" role="alert" hidden></p>
 
 <main>
-  <section class="space" aria-labelledby="space-title">
+  <section class="space" data-tab="design" aria-labelledby="space-title">
     <div class="bar">
       <h2 id="space-title">Your space</h2>
       <div class="row" id="adders">
@@ -47,11 +52,27 @@
         <p>This is the corner of your room. Add what's in the way, then ask the helper for something to make.</p>
         <button id="example">Try the example shelves</button>
       </div>
-      <p id="message" class="message" role="alert" hidden></p>
     </div>
     <p class="tips">Drag a thing to move it. Hold Shift to move it up and down. Drag the floor or a wall to look around, and scroll to zoom.</p>
     <div id="things" class="things row" role="group" aria-label="Things in your room"></div>
     <div id="problems" aria-live="polite"></div>
+  </section>
+
+  <section class="workshop" data-tab="workshop" aria-labelledby="tools-title" hidden>
+    <div class="bar"><h2 id="tools-title">Your workshop</h2><button id="add-tool">+ Add a tool</button></div>
+    <p class="tips">These are the tools you have. Your designs and instructions use only these, so take out anything you don't own.</p>
+    <div id="lacking" aria-live="polite"></div>
+    <figure class="scene">
+      <img id="workshop-picture" alt="" width="1300" height="860">
+      <figcaption id="drawing" class="tips" hidden>Drawing your workshop…</figcaption>
+    </figure>
+    <div id="tools" class="tools"></div>
+    <div id="more" hidden>
+      <h3>Not in your workshop</h3>
+      <p class="tips">Add any of these if you have one.</p>
+      <div id="more-tools" class="tools"></div>
+    </div>
+    <p class="tips saved">Every change is saved for next time, in <span id="saved-in"></span></p>
   </section>
 
   <section class="chat" aria-labelledby="chat-title">
@@ -64,17 +85,12 @@
     </form>
   </section>
 
-  <section class="wide" aria-labelledby="wood-title">
+  <section class="wide" data-tab="design" aria-labelledby="wood-title">
     <div class="bar"><h2 id="wood-title">Your wood</h2><button id="add-wood">+ Add wood</button></div>
     <p class="tips" id="wood-tip"></p>
     <div id="wood" class="jobs"></div>
   </section>
 
-  <section class="wide" aria-labelledby="tools-title">
-    <div class="bar"><h2 id="tools-title">Your tools</h2><button id="add-tool">+ Add your own tool</button></div>
-    <p class="tips">Choose what you own. Your cuts and instructions will use these.</p>
-    <div id="jobs" class="jobs"></div>
-  </section>
 </main>
 
 <dialog id="wood-box" aria-labelledby="wood-box-title">
@@ -94,9 +110,11 @@
 
 <dialog id="tool-box" aria-labelledby="tool-box-title">
   <form id="tool-form" method="dialog">
-    <h2 id="tool-box-title">Add your own tool</h2>
+    <h2 id="tool-box-title">Add a tool</h2>
     <label>What is it?<select id="tool-kind"></select></label>
-    <label>What do you call it?<input id="tool-name" maxlength="40" placeholder="My tool"></label>
+    <img id="tool-preview" alt="" width="270" height="180">
+    <p id="tool-use" class="tips"></p>
+    <label>What do you call it?<input id="tool-name" maxlength="40"></label>
     <div id="tool-sizes"></div>
     <details>
       <summary>Add a CAD model (you can skip this)</summary>

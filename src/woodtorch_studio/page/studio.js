@@ -499,7 +499,7 @@ function showDetails() {
   const place = box.contains(open) ? [...box.querySelectorAll("input,button")].indexOf(open) : -1;
   box.replaceChildren();
   box.hidden = !chosen;
-  $("about").hidden = !chosen || chosen.type === "room";
+  $("about").hidden = !chosen || chosen.type === "room" || tab() !== "design";
   if (!chosen) return;
   box.append(make("button", { className: "close", ariaLabel: "Close", onclick: () => choose(null) }, "×"));
   if (chosen.type === "room") roomDetails(box);
@@ -598,7 +598,7 @@ function show(next) {
   showProblems();
   showBooklet();
   showWood();
-  showJobs();
+  showWorkshop();
   redraw();
 }
 
@@ -613,29 +613,58 @@ function showThings() {
   );
 }
 
+const some = (tool) => tool === "wood glue" ? "some" : "a";
+/** A message for each tool that the design needs but the workshop doesn't have. */
+const missingTools = () => view.missing.map(({ text, tools }) => make("div", { className: "warn" },
+  make("b", {}, "Missing tool: "), text,
+  make("div", { className: "row" }, ...tools.map((kind) => make("button", { onclick: () => act("add_tool", { kind }) }, `I have ${some(kind)} ${kind}`))),
+));
+
 function showProblems() {
   const box = $("problems");
   box.replaceChildren(...view.problems.map(({ text }) => make("p", { className: "warn" }, make("b", {}, "Fix this: "), text)));
   if (!view.design) return;
+  box.append(...missingTools());
   if (view.to_do) box.append(make("p", { className: "note" }, make("b", {}, "Still to do: "), view.to_do));
   if (view.advice.length) box.append(make("div", { className: "note" }, make("b", {}, "Worth improving:"), make("ul", {}, ...view.advice.map((a) => make("li", {}, a)))));
-  if (!view.problems.length && !view.to_do)
+  if (!view.problems.length && !view.to_do && !view.missing.length)
     box.append(make("p", { className: "good" }, make("b", {}, "It fits. "), "WoodTorch doesn't check whether it is strong enough. Ask someone experienced before relying on it."));
 }
 
 function showBooklet() {
   const { state, message, current } = view.booklet, button = $("booklet");
-  button.disabled = state === "making" || !view.design || view.problems.length > 0 || Boolean(view.to_do);
+  button.disabled = state === "making" || !view.design || view.problems.length > 0 || Boolean(view.to_do) || view.missing.length > 0;
   button.textContent = state === "making" ? "Drawing your instructions…" : state === "ready" && current ? "Open instructions" : "Make instructions";
-  button.title = !view.design ? "Design something first" : view.problems.length ? "Fix the problems first" : view.to_do;
+  button.title = !view.design ? "Design something first" : view.problems.length ? "Fix the problems first" : view.to_do || (view.missing.length ? "Your workshop is missing a tool" : "");
   if (state === "failed" && current) tell(message);
+}
+
+/** Draw the whole workshop, keeping the last picture until the new one is ready. */
+let workshopDrawn = "", workshopDrawing = false;
+async function drawWorkshop() {
+  if (workshopDrawing || tab() !== "workshop" || view.workshop_key === workshopDrawn) return;
+  workshopDrawing = true;
+  $("drawing").hidden = false;
+  const key = view.workshop_key, next = new Image();
+  next.src = `/api/workshop-picture?key=${key}`;
+  const ok = await next.decode().then(() => true, () => false);
+  if (ok) {
+    [next.id, next.width, next.height] = ["workshop-picture", 1300, 860];
+    $("workshop-picture").replaceWith(next);
+    next.alt = `Your workshop, with ${view.jobs.flatMap((job) => job.tools.map((t) => t.name)).join(", ") || "no tools yet"}`;
+  }
+  workshopDrawn = key;
+  workshopDrawing = false;
+  $("drawing").hidden = true;
+  if (view.workshop_key !== key) drawWorkshop(); // The tools changed while it was being drawn.
 }
 
 /** Load pictures of wood and tools one at a time, because browsers allow only a few requests at once and
  * clicks shouldn't have to wait for drawings. */
 let pictures = [];
 async function loadPictures() {
-  const mine = [...document.querySelectorAll(".jobs img")];
+  // Start with those on the open tab. Keep any that are already drawn.
+  const mine = [...document.querySelectorAll("img[data-src]:not([src])")].sort((a, b) => Boolean(a.closest("[hidden]")) - Boolean(b.closest("[hidden]")));
   pictures = mine;
   for (const image of mine) {
     if (pictures !== mine) return; // Newer ones have replaced these.
@@ -661,29 +690,67 @@ function showWood() {
   loadPictures();
 }
 
-let jobsShown = "";
-function showJobs() {
-  // Leave these alone unless they change, so that pictures don't flicker.
-  const now = JSON.stringify(view.jobs);
-  if (now === jobsShown) return;
-  jobsShown = now;
-  $("jobs").replaceChildren(...view.jobs.map((job) => {
-    const tool = job.tools.find((t) => t.name === job.chosen);
-    return make("div", { className: "job" },
-      make("h3", {}, job.title),
-      make("img", { "data-src": `/api/tool-picture?name=${encodeURIComponent(tool.name)}`, alt: "", width: 132, height: 88 }),
+const toolPicture = (name) => `/api/tool-picture?name=${encodeURIComponent(name)}`;
+let workshopShown = "";
+function showWorkshop() {
+  $("lacking").replaceChildren(...missingTools());
+  drawWorkshop();
+  const link = document.querySelector('.tabs a[href="#workshop"]');
+  link.replaceChildren("Workshop", ...(view.missing.length ? [make("span", { className: "count", title: "Tools your design needs" }, String(view.missing.length))] : []));
+  // Leave the tools alone unless they change, so that pictures don't flicker.
+  const now = JSON.stringify([view.jobs, view.not_owned]);
+  if (now === workshopShown) return;
+  workshopShown = now;
+  $("saved-in").textContent = view.workshop_file;
+  $("tools").replaceChildren(...view.jobs.flatMap((job) => job.tools.map((tool) => make("div", { className: "tool" },
+    make("span", { className: "job-name" }, job.title),
+    make("h3", {}, words(tool.name)),
+    make("img", { "data-src": toolPicture(tool.name), alt: "", width: 270, height: 180 }),
+    tool.name !== tool.kind ? make("p", { className: "kind" }, words(tool.kind)) : null,
+    ...tool.sizes.map((size) => make("p", { className: "size" }, `${size.text}: ${exact(size.value)} mm`)),
+    make("p", {}, tool.use),
+    tool.safety ? make("p", { className: "safe" }, tool.safety) : null,
+    make("div", { className: "row" },
       job.tools.length > 1
-        ? make("select", { ariaLabel: `Tool for ${job.title.toLowerCase()}`, onchange: (event) => act("choose_tool", { name: event.target.value }) },
-          ...job.tools.map((t) => make("option", { value: t.name, selected: t === tool }, words(t.name))))
-        : make("b", {}, words(tool.name)),
-      ...tool.sizes.map((size) => make("p", { className: "size" }, `${size.text}: ${exact(size.value)} mm`)),
-      make("p", {}, tool.use),
-      tool.safety ? make("p", { className: "safe" }, tool.safety) : null,
-      tool.own ? make("button", { onclick: () => act("remove_tool", { name: tool.name }) }, "Remove this tool") : null,
-    );
-  }));
+        ? make("button", { ariaPressed: String(tool.name === job.chosen), onclick: () => act("choose_tool", { name: tool.name }) }, job.uses_all
+          ? (tool.name === job.chosen ? "Used first" : "Use first")
+          : (tool.name === job.chosen ? "Using this one" : "Use this one"))
+        : null,
+      job.uses_all && tool.name === tool.kind ? make("button", { ariaLabel: `I have another ${tool.kind}`, onclick: () => act("add_tool", { kind: tool.kind }) }, "I have another") : null,
+      make("button", { ariaLabel: `Take out ${tool.name}`, onclick: () => act("remove_tool", { name: tool.name }) }, "Take out")),
+  ))));
+  if (!$("tools").children.length) $("tools").append(make("p", {}, "Your workshop is empty. Add the tools you have."));
+  $("more").hidden = !view.not_owned.length;
+  $("more-tools").replaceChildren(...view.not_owned.map((kind) => make("div", { className: "tool spare" },
+    make("h3", {}, words(kind)),
+    make("img", { "data-src": toolPicture(kind), alt: "", width: 270, height: 180 }),
+    make("p", {}, view.kinds.find((k) => k.name === kind).use),
+    make("div", { className: "row" }, make("button", { ariaLabel: `I have ${some(kind)} ${kind}`, onclick: () => act("add_tool", { kind }) }, "+ I have this")),
+  )));
   loadPictures();
 }
+
+// Tabs. The chat stays beside both.
+
+const tab = () => location.hash === "#workshop" ? "workshop" : "design";
+let framed = false; // Whether the sketch has been fitted to its window, which needs it to be on show.
+function showTab() {
+  for (const section of document.querySelectorAll("[data-tab]")) section.hidden = section.dataset.tab !== tab();
+  for (const link of document.querySelectorAll(".tabs a")) {
+    if (link.hash === `#${tab()}`) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (tab() === "design" && sketch && !framed) {
+    framed = true;
+    const size = canvas.getBoundingClientRect();
+    [camera.width, camera.height] = [size.width, size.height];
+    look("corner");
+  }
+  showDetails();
+  drawWorkshop();
+  loadPictures();
+}
+addEventListener("hashchange", showTab);
 
 // Adding wood.
 
@@ -737,13 +804,17 @@ $("wood-form").addEventListener("submit", async (event) => {
 // Adding a tool.
 
 function showToolSizes() {
-  const kind = view.kinds.find((k) => k.name === $("tool-kind").value);
+  const kind = view.kinds.find((k) => k.name === $("tool-kind").value), owned = !view.not_owned.includes(kind.name);
+  $("tool-preview").src = toolPicture(kind.name);
+  $("tool-use").textContent = kind.use;
+  $("tool-name").placeholder = owned ? "My other one" : words(kind.name);
   $("tool-sizes").replaceChildren(...kind.sizes.map((size) => make("label", { className: "field" },
     make("span", {}, size.text), make("input", { type: "number", min: 0, step: "any", value: size.usual, name: size.name }), make("i", {}, "mm"))));
 }
 $("add-tool").addEventListener("click", () => {
   $("tool-form").reset();
   $("tool-kind").replaceChildren(...view.kinds.map((k) => make("option", { value: k.name }, words(k.name))));
+  $("tool-kind").value = view.not_owned[0] ?? view.kinds[0].name;
   $("tool-problem").hidden = true;
   showToolSizes();
   $("tool-box").showModal();
@@ -756,14 +827,15 @@ $("tool-form").addEventListener("submit", async (event) => {
   save.disabled = true;
   problem.hidden = true;
   try {
-    const name = $("tool-name").value.trim();
-    if (!name) throw new Error("Give your tool a name.");
+    const kind = $("tool-kind").value, name = $("tool-name").value.trim() || kind;
+    const isBench = view.jobs.find((job) => job.uses_all).tools.some((t) => t.kind === kind);
+    if (name === kind && !isBench && !view.not_owned.includes(kind)) throw new Error(`You already have ${some(kind)} ${kind}. Give this one a name of its own.`);
     const sizes = {};
     for (const input of $("tool-sizes").querySelectorAll("input")) {
       if (!Number.isFinite(input.valueAsNumber)) throw new Error("Fill in every size.");
       sizes[input.name] = input.valueAsNumber;
     }
-    const args = { kind: $("tool-kind").value, name, sizes };
+    const args = { kind, sizes, ...(name === kind ? {} : { name }) };
     if (file) {
       save.textContent = "Reading the model…";
       args.model = (await send("/api/model", file)).model;
@@ -794,7 +866,7 @@ async function startChat() {
   ready = chat.ready;
   $("said").replaceChildren();
   if (!ready) {
-    say("helper", "No AI is connected to this chat yet.\n\nYou can still set up your room and choose your wood and tools. Any AI app that works with MCP can design with you too. Give it this address:").append(make("br"), make("code", {}, chat.mcp));
+    say("helper", "No AI is connected to this chat yet.\n\nYou can still set up your room and choose your wood, and set up your tools in the Workshop. Any AI app that works with MCP can design with you too. Give it this address:").append(make("br"), make("code", {}, chat.mcp));
     $("words").disabled = true;
     $("ask").querySelector("button").disabled = true;
   } else if (!chat.said.length) say("helper", "Hello! Tell me about your space and what you'd like to make. For example: “I have an alcove 700 mm wide and 200 mm deep. I'd like two shelves in it.”");
@@ -811,7 +883,7 @@ $("ask").addEventListener("submit", async (event) => {
   const doing = say("doing", "Thinking…");
   let bubble = null;
   try {
-    const selected = chosen && chosen.type !== "room" ? chosen.part || chosen.name || view.design?.name : undefined;
+    const selected = tab() === "design" && chosen && chosen.type !== "room" ? chosen.part || chosen.name || view.design?.name : undefined;
     const response = await fetch("/api/chat", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, selected }),
     });
@@ -884,18 +956,17 @@ $("booklet").addEventListener("click", async () => {
 });
 document.addEventListener("keydown", (event) => {
   const typing = event.target.matches("input,textarea,select") || document.querySelector("dialog[open]");
-  if (event.key === "Escape" && !document.querySelector("dialog[open]")) choose(null);
+  const designing = tab() === "design";
+  if (event.key === "Escape" && designing && !document.querySelector("dialog[open]")) choose(null);
   if (typing) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); act(event.shiftKey ? "redo" : "undo"); }
-  if (event.key === "Delete" && ["shape", "space"].includes(chosen?.type)) act("remove_thing", { name: chosen.name });
+  if (event.key === "Delete" && designing && ["shape", "space"].includes(chosen?.type)) act("remove_thing", { name: chosen.name });
 });
 
 async function start() {
   try { sketch = new Sketch(canvas); } catch (error) { tell(error.message); clearTimeout(messageTimer); }
   show(await send("/api/view"));
-  const size = canvas.getBoundingClientRect();
-  [camera.width, camera.height] = [size.width, size.height];
-  if (sketch) look("corner");
+  showTab();
   new ResizeObserver(redraw).observe(canvas);
   await startChat();
   watch();

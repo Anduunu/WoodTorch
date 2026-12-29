@@ -16,7 +16,8 @@ from pathlib import Path
 import torch
 
 from woodtorch import (
-    Board, FoldingWorkbench, Glue, Project, Screw, TenonSaw, Toolbox, rotation, save_instructions,
+    Board, FoldingWorkbench, Glue, Project, Screw, TenonSaw, Toolbox, missing_tools, rotation,
+    save_instructions,
 )
 
 # Sizes in millimetres.
@@ -119,4 +120,10 @@ def build(bench=None):
 
 if __name__ == "__main__":
     output = Path(__file__).resolve().parent.parent / "output" / "shelves.html"
-    print(f"Instructions saved to {save_instructions(build(), output)}")
+    shelves = build()
+    # Put None for a tool in the toolbox above, such as clamp=None, to see what it is needed for.
+    missing = missing_tools(shelves)
+    for tool in missing:
+        print(tool)
+    if not missing:
+        print(f"Instructions saved to {save_instructions(shelves, output)}")

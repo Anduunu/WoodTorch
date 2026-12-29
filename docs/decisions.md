@@ -3,6 +3,39 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## Every bench is used (2026-12-29)
+
+- **Decision:** a toolbox can have several benches, and each step uses the first that suits
+  it. A second bench of the same height holds up the end of a long board, or shares wide
+  and long work. Loose parts must rest on both benches or balance on one.
+- **Why:** one bench can't hold a long board level, and people often own a pair.
+- **Left out:** packing a lower bench up with scrap wood, and using more than two at once.
+
+## Pictures are small in tests (2026-12-29)
+
+- **Decision:** tests draw every picture at a quarter of its width and height.
+- **Why:** drawing took most of the time. This runs the same code on far fewer pixels.
+- **Left out:** skipping slow tests by default, because then they would be forgotten.
+
+## The workshop is drawn from its tools (2026-12-29)
+
+- **Decision:** `workshop_picture` lays out whatever tools it is given, at their real size.
+  Each type of tool says where it is kept: on the wall, a worktop or the floor.
+- **Why:** seeing your own workshop is a friendlier check than a list, and new machines
+  will only need a CAD model and a place.
+- **Left out:** arranging the tools yourself.
+
+## Designs use only the tools in the workshop (2026-12-29)
+
+- **Decision:** a toolbox can lack tools, and `missing_tools` compares it with what a
+  project needs. The Studio still draws a design that needs something else, but says so and
+  won't make its instructions. AIs are told to ask before adding a tool.
+- **Why:** instructions are no use without the tools for them. Refusing the design outright
+  would hide what it was missing.
+- **Also:** tools are saved in the repo's `workshop` folder, apart from designs, because
+  they stay the same from one design to the next. Git ignores it, because it is personal.
+- **Left out:** kinds of tool that WoodTorch has no guide for, such as chisels.
+
 ## The Studio is a separate package (2026-12-29)
 
 - **Decision:** the page for designing without code is `src/woodtorch_studio`. It uses

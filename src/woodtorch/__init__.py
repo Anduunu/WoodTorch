@@ -3,6 +3,7 @@
 from woodtorch.board import Board
 from woodtorch.connections import Advice, Glue, Joint, Screw, Suitability
 from woodtorch.instructions import instructions_html, save_instructions
+from woodtorch.needs import Missing, missing_tools
 from woodtorch.operation import Operation
 from woodtorch.placement import Face, PlacedBoard, contacts, rotation, touching
 from woodtorch.plan import build_project, evaluate
@@ -21,6 +22,7 @@ __all__ = [
     "FoldingWorkbench",
     "Glue",
     "Joint",
+    "Missing",
     "Operation",
     "Pine",
     "PlacedBoard",
@@ -43,6 +45,7 @@ __all__ = [
     "contacts",
     "evaluate",
     "instructions_html",
+    "missing_tools",
     "overlap",
     "rotation",
     "save_instructions",
