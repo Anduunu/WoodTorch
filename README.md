@@ -8,7 +8,8 @@ agent do it for you. It aims to use simple joints, explain problems in plain
 English and give instructions you can follow at the bench.
 
 > **Status: early development.** You can cut boards, straight or at an angle,
-> join them with screws and glue, and make a picture-led instruction booklet.
+> join them with screws and glue, and make a picture-led instruction booklet. A
+> first version of the Studio lets you do this without writing code.
 > CAD export of finished designs is planned.
 
 ## The idea
@@ -53,6 +54,36 @@ under a minute:
 python examples/shelves.py
 ```
 
+## The Studio
+
+The Studio is a page in your browser for designing without code. Everything runs on
+your own computer:
+
+```
+python -m woodtorch_studio
+```
+
+- **Your space:** a pencil sketch of the corner of a room. Carve alcoves into its thick
+  walls, and add boxes, pipes and sloping ceilings for whatever is in the way. Wood that
+  passes through anything turns red, with advice on how to fix it.
+- **Your helper:** a chat that sets up the room and designs with you.
+- **Your wood:** list what you can buy, such as 1x2s that are 1.8 m long. Designs use
+  it, and you are told if one needs something else.
+- **Your tools:** choose what you own, or add your own versions with their real sizes.
+
+Your work is saved in a `WoodTorch` folder in your home folder.
+
+**The chat has no AI built in yet.** Instead, the Studio is an
+[MCP](https://modelcontextprotocol.io) server, so AI apps that support MCP can design
+in it while you watch. Its address is shown in the chat. For Claude Code:
+
+```
+claude mcp add --transport http woodtorch http://127.0.0.1:8765/mcp
+```
+
+To put an AI in the chat itself, write an `Assistant` and pass it to
+`woodtorch_studio.server.run`. An online version with sign-in is planned.
+
 ## First goal
 
 Two shelves held by triangular frames and joined with screws and wood glue, from
@@ -62,10 +93,9 @@ boards to finished design, with instructions a woodworker can follow. It is our
 ## Where it is heading
 
 - **CAD:** STEP export, alongside the instructions.
-- **Your world:** describe your space, such as an alcove, and design to fit it.
-  For now, everything is built in open space.
-- **Agents:** AI agents can design with the package, so woodworkers don't have
-  to write code.
+- **Your world:** the Studio has the corner of a room. Whole rooms, and fixing wood to
+  walls, come later.
+- **Agents:** a helper built into the Studio, and an online version.
 - **More tools:** hand tools first, then power tools and your own specific
   tools. Perhaps other processes, such as 3D printing, one day.
 - **Optimisation and machine learning:** geometry is calculated in

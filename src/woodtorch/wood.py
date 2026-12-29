@@ -18,13 +18,13 @@ class WhiteOak(Wood):
     name = "white oak"
 
 
-_SPECIES = {species.name: species for species in (Pine, WhiteOak)}
+SPECIES = {species.name: species for species in (Pine, WhiteOak)}
 
 
 def as_wood(wood: Wood | str) -> Wood:
     """Return ``wood`` itself, or the species with that name."""
     if isinstance(wood, Wood):
         return wood
-    if wood not in _SPECIES:
-        raise ValueError(f"Unknown wood {wood!r}. Choose from: {', '.join(_SPECIES)}")
-    return _SPECIES[wood]()
+    if wood not in SPECIES:
+        raise ValueError(f"Unknown wood {wood!r}. Choose from: {', '.join(SPECIES)}")
+    return SPECIES[wood]()

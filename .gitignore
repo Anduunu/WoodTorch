@@ -52,6 +52,7 @@ htmlcov/
 .idea/
 .vscode/
 .claude/settings.local.json
+*.local.py
 AGENTS.local.md
 CLAUDE.local.md
 IDEAS.local.md
