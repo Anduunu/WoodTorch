@@ -108,7 +108,7 @@ def test_a_table_needs_clamps():
 
 
 def test_everyday_tools_are_listed_once_at_the_front(shelves):
-    front, *steps = unescape(instructions_html(shelves)).split('<section class="step">')
+    front, *steps = unescape(instructions_html(shelves)).split('<section class="step"')
     beside_you, also_needed = front.split("Keep these beside you")[1].split("You'll also need")
     for name in ("tape measure", "pencil", "try square", "ruler"):
         assert f"<b>{name}</b>" in beside_you

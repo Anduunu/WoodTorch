@@ -64,6 +64,9 @@ few words, one small action at a time.
   comes first: lines may wobble, but never enough to look inaccurate.
 - Handwriting is for titles and short captions. Safety notes, longer advice and
   measurements in captions stay in plain type, so that nothing is misread.
+- The booklet opens with the plan and little else: one picture for each join, all from
+  the same angle. Keep that screen calm. Choosing a picture shows its cuts and its
+  join. Paper shows every step.
 - Page styles are in `booklet.css`. Picture colours are at the top of `guides.py`
   and `render.py`. The font, Caveat, is in `fonts` with its licence.
 
