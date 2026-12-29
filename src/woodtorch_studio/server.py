@@ -105,6 +105,8 @@ class StudioServer(ThreadingHTTPServer):
             if self.problem:
                 print(f"\n{self.problem}", flush=True)
             self.loaded.set()
+        if self.workspace is not None:
+            self.workspace.warm_up()  # The page is already working, so nobody waits for this.
 
     def handle_error(self, request, client_address) -> None:
         if not isinstance(sys.exception(), ConnectionError):  # Those only mean that a page was closed.
@@ -174,6 +176,8 @@ class _Handler(BaseHTTPRequestHandler):
             after = query.get("after", "")
             self._json({"version": workspace.wait(int(after) if after.isdecimal() else 0, 20)})
         elif url.path == "/api/chat":
+            if self.server.assistant is not None:
+                self.server.assistant.get_ready(f"{self.server.url}/mcp")
             self._json({"ready": self.server.assistant is not None, "said": self.server.transcript,
                         "about": self.server.assistant.about if self.server.assistant else "", "mcp": f"{self.server.url}/mcp"})
         elif url.path in _DRAWN:

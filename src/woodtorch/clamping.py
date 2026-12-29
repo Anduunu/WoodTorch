@@ -103,6 +103,7 @@ def find_spot(
     along = torch.cat([torch.linspace(-clamp.back, pad, steps, dtype=area.dtype), area.new_tensor([bar, -clamp.bar_back])])
     across = area.new_tensor([-pad, 0.0, pad])
     reach = along[:, None].expand(-1, 3).flatten()
+    solids = [(solid, solid.outline.amin(0), solid.outline.amax(0)) for solid in (*wood, *benches)]
     best: tuple[float, ClampSpot] | None = None
     # Go around the wood alone, or around the wood and the bench that it rests on.
     for bench in (None, *(benches if bottom < 1 else ())):
@@ -122,13 +123,13 @@ def find_spot(
             clear = torch.ones(len(grid), dtype=torch.bool)
             if bench is not None:
                 clear &= all_inside(bench.outline, grid)
-            for solid in (*wood, *benches):
-                far_low, far_high = solid.outline.amin(0), solid.outline.amax(0)
-                if (points.amin((0, 1)) > far_high).any() or (points.amax((0, 1)) < far_low).any():
+            nearest, furthest = points.amin((0, 1)), points.amax((0, 1))
+            for solid, solid_low, solid_high in solids:
+                in_the_way = [which for which, start, end in parts if solid.low < end - 0.5 and solid.high > start + 0.5]
+                if not in_the_way or (nearest > solid_high).any() or (furthest < solid_low).any():
                     continue
-                for which, start, end in parts:
-                    if solid.low < end - 0.5 and solid.high > start + 0.5:
-                        clear &= ~all_inside(solid.outline, points[:, which]).any(-1)
+                for which in in_the_way:
+                    clear &= ~all_inside(solid.outline, points[:, which]).any(-1)
             if not clear.any():
                 continue
             scores = central

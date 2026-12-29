@@ -149,24 +149,18 @@ class Glue:
 
 def _depth(part: PlacedBoard, point: Tensor, direction: Tensor) -> Tensor:
     """Distance from ``point``, on or in the board, to where ``direction`` leaves it."""
-    distances = []
-    for face in part.faces.values():
-        normal = face.normal
-        speed = (normal * direction).sum(-1)
-        gap = (normal * (face.corners[..., 0, :] - point)).sum(-1)
-        leaves = speed > 1e-6
-        # Swap in a safe divisor first, so unused faces can't produce NaN gradients.
-        distance = gap / torch.where(leaves, speed, torch.ones_like(speed))
-        distances.append(torch.where(leaves, distance, torch.full_like(distance, torch.inf)))
-    return torch.stack(torch.broadcast_tensors(*distances)).amin(0)
+    faces = part.every_face
+    speed = (faces.normal * direction.unsqueeze(-2)).sum(-1)
+    gap = (faces.normal * (faces.corners[..., 0, :] - point.unsqueeze(-2))).sum(-1)
+    leaves = speed > 1e-6
+    # Swap in a safe divisor first, so unused faces can't produce NaN gradients.
+    distance = gap / torch.where(leaves, speed, torch.ones_like(speed))
+    return torch.where(leaves, distance, torch.full_like(distance, torch.inf)).amin(-1)
 
 
 def _edge_distance(face: Face, point: Tensor) -> Tensor:
     """Distance from ``point`` to the nearest side of ``face``. Negative is outside."""
-    sides = face.corners.roll(-1, dims=-2) - face.corners
-    inward = torch.linalg.cross(face.normal.unsqueeze(-2).expand_as(sides), sides)
-    inward = torch.nn.functional.normalize(inward, dim=-1)
-    return ((point.unsqueeze(-2) - face.corners) * inward).sum(-1).amin(-1)
+    return ((point.unsqueeze(-2) - face.corners) * face.inward).sum(-1).amin(-1)
 
 
 class Screw:

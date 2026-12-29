@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
-from woodtorch._tensors import Number, as_tensors, require
+from woodtorch._tensors import Number, as_tensors, remembered, require
 from woodtorch.board import Board, cot_degrees
 
 # Corner numbers for each face, anticlockwise seen from outside. Corners 0-3 are
@@ -22,6 +22,7 @@ _FACES = {
     "start": (0, 4, 7, 3),
     "end": (1, 2, 6, 5),
 }
+_FACE_CORNERS = [list(corners) for corners in _FACES.values()]
 
 
 def rotation(axis: str, angle: Number) -> Tensor:
@@ -64,17 +65,31 @@ class Face:
     corners: Tensor
     grain: Tensor
 
-    @property
+    @remembered(lambda face: (face.corners,))
     def normal(self) -> Tensor:
         """Unit vector pointing out of the wood."""
         first = self.corners[..., 1, :] - self.corners[..., 0, :]
         second = self.corners[..., 2, :] - self.corners[..., 1, :]
         return torch.nn.functional.normalize(torch.linalg.cross(first, second), dim=-1)
 
+    @remembered(lambda face: (face.corners,))
+    def inward(self) -> Tensor:
+        """Unit vectors in the plane of the face, pointing in from each side: ``(..., 4, 3)``."""
+        sides = self.corners.roll(-1, dims=-2) - self.corners
+        across = torch.linalg.cross(self.normal.unsqueeze(-2).expand_as(sides), sides)
+        return torch.nn.functional.normalize(across, dim=-1)
+
     @property
     def end_grain(self) -> Tensor:
         """How much the grain runs into the face: 0 is long grain, 1 is end grain."""
         return (self.normal * self.grain).sum(-1).abs()
+
+
+def _made_from(part: PlacedBoard) -> tuple[Tensor, ...]:
+    board = part.board
+    return (
+        part.position, part.rotation, board.length, board.width, board.thickness, board.start_angle, board.end_angle,
+    )
 
 
 class PlacedBoard:
@@ -144,7 +159,7 @@ class PlacedBoard:
         """Return this board moved by three distances, without turning it."""
         return PlacedBoard(self.board, self.position + _as_point(by, self.position), self.rotation)
 
-    @property
+    @remembered(_made_from)
     def corners(self) -> Tensor:
         """The eight corners in 3D, with shape ``(..., 8, 3)``."""
         board = self.board
@@ -156,17 +171,24 @@ class PlacedBoard:
         local = torch.stack(torch.broadcast_tensors(*flat), dim=-1).unflatten(-1, (8, 3))
         return local @ self.rotation.mT + self.position.unsqueeze(-2)
 
+    @remembered(_made_from)
+    def every_face(self) -> Face:
+        """All six faces as one ``Face``, in an extra dimension before the last of its batch."""
+        # Grain runs along the board's own x axis.
+        return Face(self.corners[..., _FACE_CORNERS, :], self.rotation[..., None, :, 0])
+
+    @remembered(_made_from)
+    def _faces(self) -> dict[str, Face]:
+        corners, grain = self.every_face.corners, self.rotation[..., :, 0]
+        return {name: Face(corners[..., i, :, :], grain) for i, name in enumerate(_FACES)}
+
     @property
     def faces(self) -> dict[str, Face]:
         """All six faces by name.
 
         Names are "bottom", "top", "reference_edge", "far_edge", "start", "end".
         """
-        corners = self.corners
-        grain = self.rotation[..., :, 0]  # Grain runs along the board's own x axis.
-        return {
-            name: Face(corners[..., list(index), :], grain) for name, index in _FACES.items()
-        }
+        return dict(self._faces)
 
 
 def touching(a: Face, b: Face, tolerance: float = 0.01) -> Tensor:
@@ -184,10 +206,7 @@ def touching(a: Face, b: Face, tolerance: float = 0.01) -> Tensor:
     # Two convex shapes overlap unless a line along one of their sides separates them.
     overlaps = []
     for face in (a, b):
-        sides = face.corners.roll(-1, dims=-2) - face.corners
-        across = torch.linalg.cross(face.normal.unsqueeze(-2).expand_as(sides), sides)
-        across = torch.nn.functional.normalize(across, dim=-1)
-        spans_a, spans_b = a.corners @ across.mT, b.corners @ across.mT
+        spans_a, spans_b = a.corners @ face.inward.mT, b.corners @ face.inward.mT
         nearest_end = torch.minimum(spans_a.amax(-2), spans_b.amax(-2))
         furthest_start = torch.maximum(spans_a.amin(-2), spans_b.amin(-2))
         overlaps.append((nearest_end - furthest_start > tolerance).all(-1))
@@ -203,13 +222,10 @@ def contacts(
     This doesn't detect boards that pass through each other.
     """
     # Compare all the faces at once, in two extra dimensions, because it is much faster.
-    index = [list(corners) for corners in _FACES.values()]
-    every_a = Face(a.corners[..., index, :].unsqueeze(-3), a.rotation[..., None, None, :, 0])
-    every_b = Face(b.corners[..., index, :].unsqueeze(-4), b.rotation[..., None, None, :, 0])
+    of_a, of_b = a.every_face, b.every_face
+    every_a = Face(of_a.corners.unsqueeze(-3), of_a.grain.unsqueeze(-2))
+    every_b = Face(of_b.corners.unsqueeze(-4), of_b.grain.unsqueeze(-3))
     result = touching(every_a, every_b, tolerance)
-    return {
-        (name_a, name_b): result[..., i, j]
-        for i, name_a in enumerate(_FACES)
-        for j, name_b in enumerate(_FACES)
-        if bool(result[..., i, j].any())
-    }
+    names = list(_FACES)
+    found = result.flatten(0, -3).any(0) if result.dim() > 2 else result
+    return {(names[i], names[j]): result[..., i, j] for i, j in found.nonzero().tolist()}

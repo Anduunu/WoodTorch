@@ -36,6 +36,15 @@ class Matched:
     unlisted: list[dict] = field(default_factory=list)  # What it needs that isn't there, each as plain data.
 
 
+def lacking(matched: Matched, entries: Iterable[Mapping]) -> list[str]:
+    """What a design needs beyond the wood and screws that someone already has."""
+    have = {entry["name"]: entry["have"] for entry in entries}
+    return [one["text"] for one in matched.unlisted] + [
+        f"This needs {count} of “{name}”, but there {'is' if have[name] == 1 else 'are'} only {have[name]} in your workshop."
+        for name, count in matched.uses.items() if count > have[name]
+    ]
+
+
 def make_board(entry: Mapping) -> Board:
     if entry["thickness"] > entry["width"]:
         raise ValueError("The thickness is more than the width. Swap them, because thickness is the smaller one")

@@ -10,8 +10,8 @@ from __future__ import annotations
 import ast
 import copy
 import operator
-from collections.abc import Mapping, Sequence
-from contextlib import nullcontext
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
 
 import torch
 from torch import Tensor
@@ -37,6 +37,7 @@ FUNCTIONS = {
     "hypot": torch.hypot, "sqrt": torch.sqrt, "abs": torch.abs, "min": torch.minimum, "max": torch.maximum,
 }
 _LONGEST_FORMULA = 300
+_MOST_PROBLEMS = 8  # More would be too much to read.
 
 
 def evaluate(value: float | str | Tensor, sizes: Mapping[str, Tensor]) -> Tensor:
@@ -130,6 +131,26 @@ class _Reader:
         return value
 
 
+class _Problems:
+    """Gathers what is wrong with one of a plan's lists, so that it can all be fixed at once."""
+
+    def __init__(self) -> None:
+        self.found: list[str] = []
+
+    @contextmanager
+    def gather(self) -> Iterator[None]:
+        try:
+            yield
+        except ValueError as error:
+            self.found.append(str(error))
+
+    def report(self) -> None:
+        """Later lists use this one, so stop here if anything was wrong."""
+        if self.found:
+            more = len(self.found) - _MOST_PROBLEMS
+            raise ValueError(".\n".join([*self.found[:_MOST_PROBLEMS], *([f"There are {more} more problems like these"] if more > 0 else [])]))
+
+
 def _entries(plan: Mapping, key: str) -> Sequence:
     entries = plan.get(key, [])
     if not isinstance(entries, Sequence) or isinstance(entries, str):
@@ -182,6 +203,21 @@ def _which(plan: Mapping, kind: str, which: str | int) -> int:
         raise ValueError(f"Several {kind} are called {which!r}. Say which by its number: {numbers}")
     known = "; ".join(label for label in labels if label) or "none yet"
     raise ValueError(f"There is nothing called {which!r} in {kind}. There are: {known}")
+
+
+def can_edit(plan: object) -> bool:
+    """Whether a plan is tidy enough for ``edit_plan``, even if it can't be built."""
+
+    def names(value: object) -> bool:
+        return isinstance(value, str) or (isinstance(value, list) and all(isinstance(one, str) for one in value))
+
+    return (
+        isinstance(plan, Mapping) and isinstance(plan.get("sizes", {}), Mapping)
+        and all(isinstance(plan.get(kind, []), list) for kind in PLAN_LISTS)
+        and all(isinstance(entry, Mapping) for kind in PLAN_LISTS for entry in plan.get(kind, []))
+        and all(names(entry.get(side)) for entry in plan.get("joins", []) for side in ("a", "b"))
+        and all(isinstance(_LABELS[kind](entry), str | None) for kind in PLAN_LISTS for entry in plan.get(kind, []))
+    )
 
 
 def _merge_sizes(old: Mapping, given: Mapping) -> dict:
@@ -269,6 +305,8 @@ def build_project(plan: Mapping, *, toolbox: Toolbox | None = None, saw: TenonSa
 
     Parts and joins may also have ``repeat``, with ``times`` and ``by``, as in
     ``Project.repeated``. The part must have a name ending in " 1".
+
+    Everything wrong with a list, such as ``joins``, is reported together.
     """
     if not isinstance(plan, Mapping):
         raise ValueError("A plan must be a set of named values")
@@ -288,8 +326,9 @@ def build_project(plan: Mapping, *, toolbox: Toolbox | None = None, saw: TenonSa
             left_over[read.text("name")] = project.add_stock(read.text("name"), board, count)
 
     pieces: dict[str, Board] = {}
+    problems = _Problems()
     for index, entry in enumerate(_entries(plan, "cuts"), 1):
-        with _Reader(entry, f"Cut {index}", sizes, ("board", "piece", "length", "angle", "times")) as read:
+        with problems.gather(), _Reader(entry, f"Cut {index}", sizes, ("board", "piece", "length", "angle", "times")) as read:
             board = read.text("board")
             if board not in left_over:
                 raise ValueError(f"There is no board called {board!r}")
@@ -300,6 +339,7 @@ def build_project(plan: Mapping, *, toolbox: Toolbox | None = None, saw: TenonSa
             )
             if name is not None:
                 pieces[name] = piece
+    problems.report()
 
     mirror = None
     if plan.get("mirror") is not None:
@@ -325,7 +365,7 @@ def build_project(plan: Mapping, *, toolbox: Toolbox | None = None, saw: TenonSa
     for index, entry in enumerate(_entries(plan, "parts"), 1):
         name = entry.get("name") if isinstance(entry, Mapping) else None
         fields = ("name", "piece", "position", "turns", "mirrored", "repeat")
-        with _Reader(entry, f"Part {index} ({name})", sizes, fields) as read:
+        with problems.gather(), _Reader(entry, f"Part {index} ({name})", sizes, fields) as read:
             piece = read.text("piece")
             if piece not in pieces:
                 raise ValueError(f"No cut makes a piece called {piece!r}")
@@ -336,10 +376,11 @@ def build_project(plan: Mapping, *, toolbox: Toolbox | None = None, saw: TenonSa
                 turned = rotation(turn[0], evaluate(turn[1], sizes)).double() @ turned
             with mirrored(read), repeated(read):
                 project.place(read.text("name"), pieces[piece], read.point(entry.get("position")), turned)
+    problems.report()
 
     for index, entry in enumerate(_entries(plan, "joins"), 1):
         fields = ("a", "b", "section", "glue", "screw", "at", "note", "mirrored", "repeat")
-        with _Reader(entry, f"Join {index}", sizes, fields) as read:
+        with problems.gather(), _Reader(entry, f"Join {index}", sizes, fields) as read:
             for side in ("a", "b"):
                 names = entry.get(side)
                 names = [names] if isinstance(names, str) else names
@@ -355,4 +396,5 @@ def build_project(plan: Mapping, *, toolbox: Toolbox | None = None, saw: TenonSa
                     entry["a"], entry["b"], glue=Glue() if read.flag("glue") else None, screw=screw,
                     at=[read.point(point) for point in _entries(entry, "at")], note=read.text("note", ""),
                 )
+    problems.report()
     return project

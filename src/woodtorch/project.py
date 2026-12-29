@@ -416,25 +416,24 @@ class Project:
 
     def _connect_all(self, tops, unders, glue, screw, points) -> tuple[Connection, ...]:
         pairs = [(a, b) for a in tops for b in unders]
+        sides = {pair: self._meeting(*pair) for pair in pairs}
+        chosen: dict[tuple[str, str], list[Joint]] = {pair: [] for pair in pairs}
         if len(pairs) == 1:
-            return (self._connect(*pairs[0], glue, screw, points),)
-        # Give each screw to the pair of parts that it passes through.
-        chosen: dict[tuple[str, str], list[Point]] = {pair: [] for pair in pairs}
-        for point in points:
-            for pair in pairs:
-                (joint,) = self._connect(*pair, None, screw, [point]).joints
-                if screw.crosses(joint):
-                    chosen[pair].append(point)
-                    break
-            else:
-                raise ValueError("A screw misses every place where these parts meet")
+            chosen[pairs[0]] = [screw.join(*sides[pairs[0]], at=point) for point in points]
+        else:
+            # Give each screw to the pair of parts that it passes through.
+            for point in points:
+                for pair in pairs:
+                    joint = screw.join(*sides[pair], at=point)
+                    if screw.crosses(joint):
+                        chosen[pair].append(joint)
+                        break
+                else:
+                    raise ValueError("A screw misses every place where these parts meet")
         for (a, b), own in chosen.items():
             if glue is None and not own:
                 raise ValueError(f"No screw joins {a!r} to {b!r}")
-        return tuple(
-            self._connect(a, b, glue, screw if own else None, own)
-            for (a, b), own in chosen.items()
-        )
+        return tuple(self._connect(*pair, glue, sides[pair], own) for pair, own in chosen.items())
 
     @staticmethod
     def _check_glue_can_be_spread(side: tuple[Connection, ...], links: list[tuple[str, str]]) -> None:
@@ -527,7 +526,8 @@ class Project:
         points = [torch.stack(torch.broadcast_tensors(*screw.params[:3]), -1) for screw in connection.screws]
         return torch.stack(torch.broadcast_tensors(*points), -2)
 
-    def _connect(self, a, b, glue, screw, points) -> Connection:
+    def _meeting(self, a: str, b: str) -> tuple[PlacedBoard, str, PlacedBoard, str]:
+        """Two parts, each with the name of its face that touches the other."""
         for name in (a, b):
             if name not in self.parts:
                 raise ValueError(f"There is no part called {name!r}. Place it first")
@@ -537,9 +537,11 @@ class Project:
             problem = "don't touch" if not touching else "touch on more than one face"
             raise ValueError(f"{a!r} and {b!r} {problem}, so they can't be joined like this")
         ((face_a, face_b),) = touching
-        sides = (part_a, face_a, part_b, face_b)
+        return part_a, face_a, part_b, face_b
+
+    @staticmethod
+    def _connect(a: str, b: str, glue: Glue | None, sides: tuple, screws: list[Joint]) -> Connection:
         joints = [] if glue is None else [glue.join(*sides)]
-        screws = [screw.join(*sides, at=point) for point in points]
         if joints and screws:
             advice = combine_glue_and_screws(joints[0].advice, [s.advice for s in screws])
         elif joints:

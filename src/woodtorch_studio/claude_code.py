@@ -32,6 +32,7 @@ _SKETCH = (
 )
 _MAKE = "(Your job now is to make the sketch that they chose, or the change that they ask for here, and to fix every problem before you stop. Don't sketch.)\n\n"
 LONGEST = 600.0  # Seconds before giving up on an answer.
+_STOPPING = 10.0  # Seconds to let it stop by itself.
 
 _IN_THE_CHAT = """You are the helper in the chat on the Studio's page. This changes some of the advice below:
 - Each message starts with what `describe` would say, if anything has changed. So don't call `describe`.
@@ -45,7 +46,7 @@ _DOING = {
     "sketch_idea": "Sketching an idea", "save_design": "Working out the design", "edit_design": "Changing the design",
     "add_space": "Marking out your space", "add_shape": "Marking out your space", "move_design": "Moving the design", "add_material": "Adding your wood",
     "add_screws": "Adding your screws", "set_amount": "Updating your workshop", "remove_material": "Updating your workshop",
-    "add_tool": "Updating your workshop", "remove_tool": "Updating your workshop",
+    "use_only_theirs": "Checking your workshop", "add_tool": "Updating your workshop", "remove_tool": "Updating your workshop",
 }
 
 
@@ -56,6 +57,9 @@ class ClaudeCode(Assistant):
         self._program = program
         self._session = ""
         self._known = ""  # What it was last told about the room and design.
+        self._lock = threading.RLock()
+        self._spare: tuple[bool, subprocess.Popen] | None = None  # Started early, and whether it is careful.
+        self._leaving: threading.Thread | None = None  # Waits for the last one to save the conversation.
         # An empty folder, so that it doesn't pick up instructions from someone's project.
         self._folder = tempfile.TemporaryDirectory(prefix="woodtorch-", ignore_cleanup_errors=True)
 
@@ -66,7 +70,69 @@ class ClaudeCode(Assistant):
         return cls(program) if program else None
 
     def forget(self) -> None:
-        self._session = self._known = ""
+        with self._lock:
+            self._settle()
+            self._session = self._known = ""
+            self._drop_spare()
+
+    # Claude Code takes about a second to start, and nearly as long to stop. So the next one is
+    # started before it is needed, and nobody waits for the last one to stop.
+
+    def get_ready(self, mcp_url: str, careful: bool = False) -> None:
+        with self._lock:
+            if self._spare is None and not (self._leaving and self._leaving.is_alive()):
+                try:
+                    self._spare = careful, self._start(mcp_url, careful)
+                except OSError:
+                    pass  # They will be told if they send a message.
+
+    def _start(self, mcp_url: str, careful: bool) -> subprocess.Popen:
+        return subprocess.Popen(
+            self._command(mcp_url, careful), cwd=self._folder.name, text=True, encoding="utf-8", errors="replace",
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+    def _drop_spare(self) -> None:
+        if self._spare is not None:
+            _stop(self._spare[1])
+            self._spare = None
+
+    def _settle(self) -> None:
+        """Wait until the last one has saved the conversation, so that it can be carried on."""
+        if self._leaving is not None:
+            self._leaving.join()
+            self._leaving = None
+
+    def _take(self, mcp_url: str, careful: bool) -> subprocess.Popen:
+        with self._lock:
+            self._settle()
+            if self._spare is not None and self._spare[0] == careful and self._spare[1].poll() is None:
+                process, self._spare = self._spare[1], None
+                return process
+            self._drop_spare()
+            return self._start(mcp_url, careful)
+
+    def _leave(self, process: subprocess.Popen, mcp_url: str, careful: bool | None) -> None:
+        """Let one that has answered stop by itself, then start the one that is likely to be next.
+
+        ``None`` starts nothing. After a problem, such as not being signed in, it is better to start afresh."""
+        def wait() -> None:
+            try:
+                process.wait(_STOPPING)
+            except subprocess.TimeoutExpired:
+                pass
+            _stop(process)
+            if careful is None:
+                return
+            try:
+                self._spare = careful, self._start(mcp_url, careful)
+            except OSError:
+                pass
+
+        with self._lock:
+            self._leaving = threading.Thread(target=wait, daemon=True)
+            self._leaving.start()
 
     def _command(self, mcp_url: str, careful: bool) -> list[str]:
         folder = Path(self._folder.name)
@@ -77,7 +143,7 @@ class ClaudeCode(Assistant):
         model, effort = CAREFUL if careful else QUICK
         banned = (*_NEVER, *(("sketch_idea",) if careful else _NOT_IN_SKETCHES))
         return [
-            self._program, "--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+            self._program, "--print", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
             "--model", model, "--effort", effort, "--system-prompt-file", str(folder / "guide.md"),
             "--mcp-config", str(folder / "servers.json"), "--strict-mcp-config", "--setting-sources", "",
             # Nothing but the Studio's own tools, and never ask for permission, as nobody would see it.
@@ -99,20 +165,17 @@ class ClaudeCode(Assistant):
 
     def reply(self, message: str, mcp_url: str, careful: bool = False) -> Iterator[Reply]:
         try:
-            process = subprocess.Popen(
-                self._command(mcp_url, careful), cwd=self._folder.name, text=True, encoding="utf-8", errors="replace",
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+            process = self._take(mcp_url, careful)
         except OSError as error:
             raise RuntimeError(f"Claude Code couldn't be started: {error}") from error
         too_long = threading.Timer(LONGEST, process.kill)
         too_long.daemon = True
         too_long.start()
-        finished = False
+        finished = went_well = False
         try:
             try:
-                process.stdin.write(self._news(mcp_url) + (_MAKE if careful else _SKETCH) + message)
+                text = self._news(mcp_url) + (_MAKE if careful else _SKETCH) + message
+                process.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n")
                 process.stdin.close()
             except OSError:
                 pass  # It has already stopped, and may say why below.
@@ -126,17 +189,31 @@ class ClaudeCode(Assistant):
                     self._session = event.get("session_id") or self._session
                     if event.get("is_error"):
                         raise RuntimeError(_explain(event))
+                    went_well = True
+                    break
                 elif event.get("type") == "stream_event":
                     yield from _read(event["event"])
         finally:
             too_long.cancel()
-            if process.poll() is None and not finished:
-                process.kill()
-            process.stdout.close()
-            process.wait()
+            if finished:
+                # After a sketch, they will probably choose one. After a design, they will probably ask for a change.
+                self._leave(process, mcp_url, not careful if went_well else None)
+            else:
+                _stop(process)
         if not finished:
             self._known = ""
             raise RuntimeError("Claude Code stopped before it had finished. Try again, or start again with a new chat.")
+
+
+def _stop(process: subprocess.Popen) -> None:
+    if process.poll() is None:
+        process.kill()
+    for pipe in (process.stdin, process.stdout):
+        try:
+            pipe.close()
+        except OSError:
+            pass  # It stopped before reading everything.
+    process.wait()
 
 
 def _read(event: dict) -> Iterator[Reply]:

@@ -1046,7 +1046,8 @@ def claude(server, tmp_path, monkeypatch):
     monkeypatch.setattr(ClaudeCode, "_command", lambda self, url, careful: [
         sys.executable, "-X", "utf8", str(tmp_path / "fake.py"), *real(self, url, careful)[1:],
     ])
-    return lambda message: list(helper.reply(message, f"{server.url}/mcp")), helper
+    yield lambda message, careful=False: list(helper.reply(message, f"{server.url}/mcp", careful)), helper
+    helper.forget()
 
 
 def test_claude_code_in_the_chat(claude, workspace):
@@ -1060,6 +1061,35 @@ def test_claude_code_in_the_chat(claude, workspace):
     assert "".join(reply.text for reply in talk("Hi")[1:]) == "news abc café"
     helper.forget()
     assert "abc" not in "".join(reply.text for reply in talk("Hi")[1:])
+
+
+def test_claude_code_is_started_before_it_is_needed(claude, server, monkeypatch):
+    talk, helper = claude
+    started, real = [], ClaudeCode._start
+    monkeypatch.setattr(ClaudeCode, "_start", lambda self, url, careful: started.append(careful) or real(self, url, careful))
+    helper.get_ready(f"{server.url}/mcp")
+    helper.get_ready(f"{server.url}/mcp")
+    assert started == [False]  # One is enough.
+    talk("Sketch something")
+    helper._settle()
+    assert started == [False, True]  # Ready to make the sketch that they choose.
+    assert "abc café" in "".join(reply.text for reply in talk("Make it", True))  # The same conversation.
+    helper._settle()
+    assert started == [False, True, False]
+    # A wrong guess is stopped, and the right one is started.
+    guess = helper._spare[1]
+    talk("Make it", True)
+    assert guess.poll() is not None
+    helper.forget()
+    assert helper._spare is None
+
+
+def test_claude_code_starts_afresh_after_a_problem(claude):
+    talk, helper = claude
+    with pytest.raises(RuntimeError, match="isn't signed in"):
+        talk("signed out")
+    helper._settle()
+    assert helper._spare is None  # It would still be signed out after they sign in.
 
 
 def test_claude_code_going_wrong(claude, monkeypatch):
@@ -1088,6 +1118,120 @@ def test_claude_code_can_only_use_the_studio():
 def test_chat_without_an_ai(server):
     server.assistant = None
     assert ask(server, "POST", "/api/chat", {"message": "Hi"})[0] == 400
+
+
+def test_a_refused_plan_is_kept_as_a_draft(workspace):
+    plan = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    good = json.loads(json.dumps(plan["joins"]))
+    plan["joins"][2]["at"][0][1] = 9999
+    plan["joins"][4]["b"] = "nothing"
+    workspace.do("sketch_idea", {"name": "Shelves", "boxes": [[0, 0, 0, 600, 250, 700]]})
+    workspace.do("choose_idea", {"name": "Shelves"})
+    plan["joins"][0]["a"] = "nobody"
+    with pytest.raises(ValueError, match="draft") as refused:
+        workspace.do_for_ai("save_design", {"plan": plan})
+    assert "Join 1" in str(refused.value) and "Join 5" in str(refused.value)  # Everything at once.
+    assert workspace.view()["design"] is None and workspace.picked == "Shelves"  # Nothing has changed.
+
+    def fix(number):
+        return {"change": [{"list": "joins", "which": number, "set": good[number - 1]}]}
+
+    # Fixing only some of it keeps that much.
+    with pytest.raises(ValueError, match="Join 5"):
+        workspace.do_for_ai("edit_design", fix(1))
+    with pytest.raises(ValueError, match="number 9"):  # A mistake in the change itself leaves the draft alone.
+        workspace.do_for_ai("edit_design", {"change": [{"list": "joins", "which": 9, "set": {}}]})
+    workspace.do_for_ai("edit_design", fix(5))
+    assert workspace._state["plan"]["joins"][0] == good[0] and workspace._draft is None
+
+
+def test_a_draft_is_forgotten_when_things_move_on(shelves):
+    bad = {"add": [{"list": "joins", "entry": {"a": "lower shelf", "b": "nothing", "glue": True}}]}
+    with pytest.raises(ValueError, match="draft"):
+        shelves.do("edit_design", bad)
+    shelves.do("change_sizes", {"sizes": {"width": 650}})  # The person changes the design themselves.
+    shelves.do("edit_design", {"sizes": {"height": 710}})
+    plan = shelves._state["plan"]
+    assert plan["sizes"]["width"] == 650 and plan["sizes"]["height"] == 710 and len(plan["joins"]) == 5
+
+
+def test_using_only_what_they_have(shelves):
+    plan = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    assert shelves.view()["asks"]
+    shelves.do("use_only_theirs", {"on": True})
+    view = shelves.view()
+    assert view["only_theirs"] and not view["asks"]  # It says what is wrong, instead of asking to get more.
+    assert any("aren't in your workshop" in text and "only what is there" in text for text in view["advice"])
+    assert json.loads(shelves.do("describe").splitlines()[0])["only_use_what_they_have"]
+    with pytest.raises(ValueError, match="(?s)only the wood and screws that they have.*draft") as refused:
+        shelves.do_for_ai("save_design", {"plan": plan})
+    assert "2400 x 40 x 20" in str(refused.value)
+    for size, have in ((40, 1), (194, 1), (144, 1)):
+        shelves.do("add_material", {"name": f"{size}", "length": 2400 if size == 40 else 1200, "width": size, "thickness": 20, "have": have})
+    for length in (35, 50):
+        shelves.do("add_screws", {"length": length, "diameter": 4, "have": 50})
+    with pytest.raises(ValueError, match="needs 2 of “40”, but there is only 1"):  # Listed, but not enough of them.
+        shelves.do("save_design", {"plan": plan})
+    shelves.do("set_amount", {"name": "40", "have": 2})
+    assert "There are no problems" in shelves.do("save_design", {"plan": plan})
+    shelves.do("remove_material", {"name": "144"})
+    shelves.do("load_example")  # The person can still look at the example.
+    shelves.do("use_only_theirs", {"on": False})
+    assert shelves.view()["asks"]
+
+
+def test_standing_on_something(workspace):
+    workspace.do("add_shape", {"kind": "cylinder", "name": "Table", "width": 480, "height": 85, "x": 1490, "y": 802, "z": 545})
+    workspace.do("add_shape", {"kind": "slope", "name": "Ramp", "width": 300, "height": 300})
+    stand = {"name": "Stand", "boxes": [[0, 0, 130, 340, 300, 20], [20, 20, 0, 38, 38, 130]]}
+    said = workspace.do("sketch_idea", {**stand, "on": "Table"})
+    assert "x 1560 to 1900, y 892 to 1192, z 630 to 780" in said  # In the middle of the table, on its top.
+    for wrong, words in (({"on": "Desk"}, "There are: Table"), ({"on": "Ramp"}, "no flat top"), ({"on": "Table", "inside": "x"}, "not both")):
+        with pytest.raises(ValueError, match=words):
+            workspace.do("sketch_idea", {**stand, **wrong})
+
+    def middle():
+        design = workspace.view()["design"]
+        return *(pytest.approx((a + b) / 2) for a, b in zip(design["low"][:2], design["high"][:2])), pytest.approx(design["low"][2])
+
+    # The design isn't the size of its sketch, but it still goes in the middle.
+    workspace.do("choose_idea", {"name": "Stand"})
+    workspace.do("load_example")
+    assert middle() == (1730, 1042, 630)
+    workspace.do("move_design", {"middle": 700, "back": 900, "bottom": 0})
+    workspace.do("move_design", {"on": "Table"})
+    assert middle() == (1730, 1042, 630)
+    # A table that was removed after sketching doesn't stop the design.
+    workspace.do("sketch_idea", {**stand, "on": "Table"})
+    workspace.do("choose_idea", {"name": "Stand"})
+    workspace.do("remove_thing", {"name": "Table"})
+    workspace.do("load_example")
+
+
+def test_starting_again(shelves):
+    shelves.do("add_shape", {"kind": "box", "width": 100, "height": 100, "name": "Cupboard"})
+    shelves.do("sketch_idea", {"name": "Taller", "boxes": [[0, 0, 0, 600, 250, 900]]})
+    shelves.do("choose_idea", {"name": "Taller"})
+    before = shelves.view()
+    shelves.do("start_again")
+    after = shelves.view()
+    assert after["design"] is None and after["ideas"] == [] and after["picked"] == ""
+    assert after["shapes"] == before["shapes"] and after["workshop"] == before["workshop"]
+    with pytest.raises(ValueError, match="no design to remove"):
+        shelves.do("start_again")
+    shelves.do("undo")  # One step brings it all back.
+    assert shelves.view()["design"] == before["design"] and shelves.picked == "Taller"
+    with pytest.raises(ValueError, match="no tool"):  # Only the person can.
+        shelves.do_for_ai("start_again")
+
+
+def test_an_untidy_plan_is_not_kept(workspace):
+    for plan in ({"name": "x", "joins": [{"a": 1}]}, {"name": "x", "parts": ["shelf"]}, {"name": "x", "sizes": 3}):
+        with pytest.raises(ValueError) as refused:
+            workspace.do("save_design", {"plan": plan})
+        assert "draft" not in str(refused.value)
+        with pytest.raises(ValueError, match="no design yet"):
+            workspace.do("edit_design", {"name": "y"})
 
 
 def test_making_instructions(shelves, monkeypatch):

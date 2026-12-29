@@ -864,6 +864,7 @@ function show(next) {
   keepChosen();
   $("undo").disabled = !view.undo;
   $("redo").disabled = !view.redo;
+  $("only-theirs").checked = view.only_theirs;
   $("empty").hidden = Boolean(view.design) || view.ideas.length > 0;
   $("look-wood").disabled = !view.design;
   showIdeas();
@@ -871,6 +872,7 @@ function show(next) {
   showThings();
   showProblems();
   showBooklet();
+  showStartAgain();
   showWorkshop();
   showAsks();
   redraw();
@@ -923,6 +925,11 @@ function haveTool(kind, className = "") {
   const owned = toolCalled(kind);
   return make("button", { className, onclick: () => owned?.have ? act("set_amount", { name: kind, have: owned.have + 1 }) : act("add_tool", { kind }) },
     `I have ${owned ? "another" : some(kind)} ${kind}`);
+}
+
+function showStartAgain() {
+  // The helper could put back a design that was removed while it was working.
+  $("start-again").disabled = (ready && busy()) || (!view.design && !view.ideas.length);
 }
 
 /** Load pictures of wood and tools one at a time, because browsers allow only a few requests at once and
@@ -1166,10 +1173,12 @@ $("choose-screws").addEventListener("click", () => openPicker("screws", layOutSc
 let asksShown = "";
 function showAsks() {
   const box = $("asks"), [ask] = view.asks, wait = ready && busy();
-  const now = JSON.stringify([view.asks, wait]);
+  // A sketch may be about to replace the design, so don't ask about wood that it may not need.
+  const sketching = view.ideas.length > 0;
+  const now = JSON.stringify([view.asks, wait, sketching]);
   if (now === asksShown) return; // Keep anything that is being typed.
   asksShown = now;
-  box.hidden = !ask || wait; // The design may still change while the helper is working.
+  box.hidden = !ask || wait || sketching; // The design may still change while the helper is working.
   if (box.hidden) { box.replaceChildren(); return; }
   const { kind, what, entry, text } = ask, more = view.asks.length - 1;
   const have = make("input", { type: "number", min: 0, step: 1, value: 0 });
@@ -1380,6 +1389,7 @@ async function ask(message, making = false) {
   button.disabled = $("new-chat").disabled = true;
   showIdeas();
   showAsks();
+  showStartAgain();
   say("you", message);
   const doing = say("doing", "Thinking…");
   let bubble = null;
@@ -1417,6 +1427,7 @@ async function ask(message, making = false) {
     $("words").focus();
     showIdeas();
     showAsks();
+    showStartAgain();
   }
 }
 $("words").addEventListener("keydown", (event) => {
@@ -1450,6 +1461,8 @@ $("idea-make").addEventListener("click", () => pick(trying));
 $("ideas-away").addEventListener("click", () => act("clear_ideas"));
 $("undo").addEventListener("click", () => act("undo"));
 $("redo").addEventListener("click", () => act("redo"));
+$("only-theirs").addEventListener("change", ({ target }) => act("use_only_theirs", { on: target.checked }));
+$("start-again").addEventListener("click", async () => { if (await act("start_again")) look("corner"); });
 $("example").addEventListener("click", async () => { if (await act("load_example")) { choose({ type: "wood" }); look("corner"); } });
 document.querySelector(".views").addEventListener("click", ({ target }) => {
   if (target.dataset.look) look(target.dataset.look);

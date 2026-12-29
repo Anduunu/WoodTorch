@@ -31,7 +31,7 @@ from woodtorch.instructions import instructions_html
 from woodtorch.mesh import Mesh, vector
 from woodtorch.needs import Missing, missing_tools, screws_needed
 from woodtorch.placement import PlacedBoard
-from woodtorch.plan import PLAN_LISTS, build_project, edit_plan, plan_sizes
+from woodtorch.plan import PLAN_LISTS, build_project, can_edit, edit_plan, plan_sizes
 from woodtorch.project import Project
 from woodtorch.render import WHITE, Item, Scene
 from woodtorch.tools import TenonSaw
@@ -101,9 +101,10 @@ class Action:
 
 
 _INSIDE = _note(_NAME, "The name of a space, such as an alcove, to stand it in. This works out the rest, so give nothing else")
+_ON = _note(_NAME, "The name of a shape in the room, such as a table, to stand it on, in the middle of its top. This works out the rest, so give nothing else")
 _STAND = {
     "middle": _note(_PLACE, "x of its middle, from left to right"),
-    "back": _note(_PLACE, "y of its furthest back point"),
+    "back": _note(_PLACE, "y of its furthest back point. A bigger y is further back, so this is the middle plus half the depth"),
     "bottom": _note(_PLACE, "z of its lowest point"),
     "turn": _note(_PLACE, "Degrees anticlockwise from above. -90 puts its back against the right wall."),
 }
@@ -185,6 +186,7 @@ def _new_state() -> dict:
         "shop": {"room": {"width": 2600.0, "depth": 1800.0, "height": 2500.0, "wall": 200.0}, "shapes": [], "spaces": [], "shelf": None},
         "ideas": [], "picked": "",  # Rough sketches, and the name of the one to make.
         "refused": [],  # What they said they can't get for this design.
+        "only_theirs": False,  # Whether designs may only use wood and screws that they already have.
     }
 
 
@@ -281,6 +283,7 @@ class Workspace:
         self._undo: list[dict] = []
         self._redo: list[dict] = []
         self._project: tuple[str, Project | None] = ("", None)
+        self._draft: tuple[dict, tuple] | None = None  # A plan that was refused, and what it was to replace.
         self._booklet = {"state": "none", "key": "", "html": "", "message": ""}
         self.version = 1
         self._state = _new_state()
@@ -391,7 +394,7 @@ class Workspace:
             f"{joints[0]}{f' and {len(joints) - 1} more like it' if len(joints) > 1 else ''}: {text}"
             for text, joints in about.items()
         ]
-        matched = supplies.match(project.stock, screws_needed(project), state["materials"], state["screws"])
+        matched = self._match(state, project)
         missing = missing_tools(project, state["chosen"])
         asks = [*matched.unlisted, *(
             {"kind": "tool", "what": " or ".join(one.tools), "count": 1, "text": str(one), "tools": list(one.tools)} for one in missing
@@ -400,7 +403,18 @@ class Workspace:
         cannot = [f"{ask['text']} Change the design to use something else, or add it to your workshop."
                   for ask in refused if ask["kind"] != "tool"]
         asks = [ask for ask in asks if ask not in refused]
+        if state["only_theirs"]:  # Then there is no point in asking whether to get anything.
+            asks = [ask for ask in asks if ask["kind"] == "tool"]
+            cannot = [f"{text} Change the design to use only what is there." for text in self._lacking(state, matched)]
         return _Built(room, shapes, project, parts, problems, to_do, missing, [*cannot, *advice], project.tips(), matched, asks)
+
+    @staticmethod
+    def _match(state: dict, project: Project) -> supplies.Matched:
+        return supplies.match(project.stock, screws_needed(project), state["materials"], state["screws"])
+
+    @staticmethod
+    def _lacking(state: dict, matched: supplies.Matched) -> list[str]:
+        return supplies.lacking(matched, (*state["materials"], *state["screws"]))
 
     # The workshop.
 
@@ -492,6 +506,12 @@ class Workspace:
             self._project = key, project
         return self._project[1]
 
+    @staticmethod
+    def warm_up() -> None:
+        """Build something, because PyTorch is several times slower the first time it does each thing."""
+        project = build_project(json.loads(EXAMPLE.read_text(encoding="utf-8")))
+        clashes(stand(project.parts, 0, 0, 0), Room(2000, 1400, 2200, 300).solids)
+
     # Changing things.
 
     def do(self, name: str, arguments: Mapping | None = None) -> str | bytes:
@@ -541,6 +561,21 @@ class Workspace:
         if space["wall"] == "back":
             return {"middle": (first[0] + last[0]) / 2, "back": last[1], "bottom": first[2], "turn": 0.0}
         return {"middle": last[0] - deep / 2, "back": (first[1] + last[1] + wide) / 2, "bottom": first[2], "turn": -90.0}
+
+    def _stand_on(self, state: dict, name: str, low, high) -> dict:
+        """Where something with these lowest and highest points goes to be in the middle of a shape's top."""
+        entry = next((s for s in state["shapes"] if s["name"] == name), None)
+        if entry is None:
+            known = ", ".join(s["name"] for s in state["shapes"]) or "none yet, so use add_shape first"
+            raise ValueError(f"There is no shape called {name!r}. There are: {known}")
+        if entry["kind"] == "slope":
+            raise ValueError(f"{name!r} has no flat top to stand on")
+        corners = _shape_solid(entry).corners
+        first, last = corners.amin(0).tolist(), corners.amax(0).tolist()
+        return {
+            "middle": (first[0] + last[0]) / 2, "back": (first[1] + last[1] + high[1] - low[1]) / 2,
+            "bottom": last[2], "turn": 0.0,
+        }
 
     def _commit(self, state: dict, built: _Built | None = None) -> None:
         """Keep a changed state, unless something in it is impossible.
@@ -627,7 +662,7 @@ class Workspace:
                 "wood_in_their_workshop": [{k: v for k, v in e.items() if k != "place"} for e in state["materials"]] or "Not said yet",
                 "screws_in_their_workshop": [{k: v for k, v in e.items() if k != "place"} for e in state["screws"]] or "Not said yet",
                 "tools_in_their_workshop": tools, "tools_they_do_not_have": self._not_owned(state),
-                "they_can_not_get": state["refused"],
+                "they_can_not_get": state["refused"], "only_use_what_they_have": state["only_theirs"],
                 "workshop_room": {**shop["room"], "things": [entry["name"] for entry in (*shop["shapes"], *shop["spaces"])]},
             }))
 
@@ -790,18 +825,20 @@ class Workspace:
             "lines": {"type": "array", "items": _SIX, "maxItems": MOST_THINGS,
                       "description": "Sloping pieces, each [x, y, z, x, y, z]: its two ends"},
             "fresh": _note({"type": "boolean"}, "True for the first of a new set, which clears away the old ones"),
-            "inside": _INSIDE,
+            "inside": _INSIDE, "on": _ON,
             **{field: _note(schema, f"Where it stands: {schema['description']}") for field, schema in _STAND.items()},
             "bottom": _note(_PLACE, "Where it stands: how high z = 0 in the sketch is above the floor"),
         },
         ("name",),
     )
     def sketch_idea(self, name: str, about: str = "", boxes: list | None = None, lines: list | None = None,
-                    fresh: bool = False, inside: str | None = None, **stands: float) -> str:
+                    fresh: bool = False, inside: str | None = None, on: str | None = None, **stands: float) -> str:
         with self._lock:
             state, name, boxes, lines = self._copy(), name.strip(), boxes or [], lines or []
             if not boxes and not lines:
                 raise ValueError("There is nothing to sketch. Give some boxes or lines")
+            if inside is not None and on is not None:
+                raise ValueError("Use inside or on, not both")
             for index, box in enumerate(boxes, 1):
                 if min(box[3:]) <= 0:
                     raise ValueError(f"Box {index} must have a width, depth and height of more than 0")
@@ -821,8 +858,11 @@ class Workspace:
                 # Anything between the bottom of the space and the lowest board counts too.
                 stand_at = self._stand_inside(state, inside, [low[0], low[1], min(low[2], 0.0)], high)
                 stand_at["bottom"] -= min(low[2], 0.0)
+            elif on is not None:
+                stand_at = self._stand_on(state, on, low, high)
+                stand_at["bottom"] -= low[2]
             stand_at["bottom"] += low[2]
-            idea = {"name": name, "about": about.strip(), "boxes": boxes, "lines": lines, "stand": stand_at}
+            idea = {"name": name, "about": about.strip(), "boxes": boxes, "lines": lines, "stand": stand_at, "on": on}
             names = [other["name"] for other in state["ideas"]]
             if name in names:
                 state["ideas"][names.index(name)] = idea
@@ -831,7 +871,10 @@ class Workspace:
             else:
                 state["ideas"].append(idea)
             self._commit(state, self._built)
-            return f"Sketched {name!r}. Sketches so far: {', '.join(i['name'] for i in state['ideas'])}."
+            outline = scene.idea_outline(idea)
+            across = zip(*(point for shape in (*outline["boxes"], *outline["lines"]) for point in shape))
+            fills = ", ".join(f"{axis} {min(values):.0f} to {max(values):.0f}" for axis, values in zip("xyz", across))
+            return f"Sketched {name!r}. In the room it fills {fills}. Sketches so far: {', '.join(i['name'] for i in state['ideas'])}."
 
     def _brief(self) -> str:
         """What to make, once a sketch has been chosen."""
@@ -879,12 +922,15 @@ class Workspace:
             return "Put the sketches away."
 
     @staticmethod
-    def _use_sketch(state: dict) -> None:
-        """Stand the design where the chosen sketch was, and put the sketches away."""
+    def _use_sketch(state: dict) -> str | None:
+        """Stand the design where the chosen sketch was, and put the sketches away. Returns the name of
+        what it stands on, if anything."""
+        on = None
         for idea in state["ideas"]:
             if idea["name"] == state["picked"]:
-                state["stand"] = idea["stand"]
+                state["stand"], on = idea["stand"], idea.get("on")
         state["ideas"], state["picked"] = [], ""
+        return on
 
     def _commit_design(self, state: dict) -> None:
         """Keep a design that was against the right wall there, even if its width changes."""
@@ -896,6 +942,37 @@ class Workspace:
                 state["stand"]["middle"] += wall - right
         self._commit(state)
 
+    def _being_changed(self) -> tuple:
+        return self._state["plan"], self._state["picked"]
+
+    def _save_plan(self, state: dict, plan: dict, *, strict: bool = True) -> None:
+        """Keep a plan as the design. If it can't be built, keep it as a draft instead, because sending all
+        of a plan again to fix one mistake is slow. ``strict`` keeps to what they have, if they asked for that."""
+        state["plan"] = plan
+        on = self._use_sketch(state)
+        try:
+            if any(shape["name"] == on for shape in state["shapes"]):
+                # The design may not be quite the size of its sketch, so put it in the middle again.
+                state["stand"] = self._stand_on(state, on, *_bounds(self._make_project(state).parts))
+            if strict and state["only_theirs"]:
+                lacking = self._lacking(state, self._match(state, self._make_project(state)))
+                if lacking:
+                    raise ValueError(
+                        f"They want to use only the wood and screws that they have. {' '.join(lacking)} If that is impossible, "
+                        "tell them why instead"
+                    )
+            self._commit_design(state)
+        except ValueError as error:
+            self._draft = None
+            if not can_edit(plan):
+                raise
+            self._draft = plan, self._being_changed()
+            raise ValueError(
+                f"{error}.\nSo the design hasn't changed, but everything you sent is kept in a draft. Don't send any of it "
+                "again: use edit_design, which now changes the draft, and give only what fixes everything above"
+            ) from error
+        self._draft = None
+
     @_action(
         "Save a design, replacing the last one. It must be a complete plan, so use edit_design for "
         "changes. See the server's "
@@ -904,10 +981,7 @@ class Workspace:
     )
     def save_design(self, plan: dict) -> str:
         with self._lock:
-            state = self._copy()
-            state["plan"] = plan
-            self._use_sketch(state)
-            self._commit_design(state)
+            self._save_plan(self._copy(), plan)
             low, high = _bounds(self._built.parts)
             size = " x ".join(f"{b - a:.0f}" for a, b in zip(low, high))
             return self._summary(f"Saved. In the room it is {size} mm (left to right, front to back, up).")
@@ -930,7 +1004,8 @@ class Workspace:
 
     @_action(
         "Change parts of the design without sending all of it again. This is the quick way to fix problems. "
-        "Everything is changed together, and names and numbers mean the plan as it was before.",
+        "Everything is changed together, and names and numbers mean the plan as it was before. If a plan was "
+        "refused, this changes the draft of it.",
         {
             "name": _NAME,
             "sizes": _note({"type": "object"}, "Named sizes to change or add. null removes one. Put a new size before an old one that uses it."),
@@ -947,24 +1022,27 @@ class Workspace:
     )
     def edit_design(self, **changes) -> str:
         with self._lock:
-            state = self._copy()
-            if state["plan"] is None:
+            # A draft is no use once the design or the chosen sketch has changed.
+            draft = self._draft[0] if self._draft and self._draft[1] == self._being_changed() else None
+            plan = draft or self._state["plan"]
+            if plan is None:
                 raise ValueError("There is no design yet. Use save_design to make one")
             if not any(changes.values()):
                 raise ValueError("Say what to change")
-            state["plan"] = edit_plan(state["plan"], **changes)
-            self._use_sketch(state)
-            self._commit_design(state)
+            self._save_plan(self._copy(), edit_plan(plan, **changes))
             return self._summary("Changed the design.")
 
-    @_action("Stand the finished design somewhere else in the room.", {"inside": _INSIDE, **_STAND})
-    def move_design(self, inside: str | None = None, **changes: float) -> str:
+    @_action("Stand the finished design somewhere else in the room.", {"inside": _INSIDE, "on": _ON, **_STAND})
+    def move_design(self, inside: str | None = None, on: str | None = None, **changes: float) -> str:
         with self._lock:
             state = self._copy()
-            if inside is not None:
+            if inside is not None and on is not None:
+                raise ValueError("Use inside or on, not both")
+            if inside is not None or on is not None:
                 if self._built.project is None:
                     raise ValueError("There is no design to move yet")
-                changes = self._stand_inside(state, inside, *_bounds(self._built.project.parts))
+                place = self._stand_on if inside is None else self._stand_inside
+                changes = place(state, on if inside is None else inside, *_bounds(self._built.project.parts))
             state["stand"].update(changes)
             self._commit(state)
             return self._summary("Moved the design.")
@@ -977,9 +1055,34 @@ class Workspace:
             self._commit(state)
             return "Removed the design."
 
+    @_action("Remove the design and any sketches, to start again. The room and the workshop stay.", for_ai=False)
+    def start_again(self) -> str:
+        with self._lock:
+            state = self._copy()
+            if state["plan"] is None and not state["ideas"]:
+                raise ValueError("There is no design to remove")
+            state["plan"], state["ideas"], state["picked"] = None, [], ""
+            self._commit(state)
+            self._draft = None
+            return "Removed the design."
+
     @_action("Try the example design.", for_ai=False)
     def load_example(self) -> str:
-        return self.save_design(json.loads(EXAMPLE.read_text(encoding="utf-8")))
+        with self._lock:
+            self._save_plan(self._copy(), json.loads(EXAMPLE.read_text(encoding="utf-8")), strict=False)
+            return self._summary("Added the example.")
+
+    @_action(
+        "Say whether designs may use only the wood and screws that the person already has. Turn it on if they ask for "
+        "that, and off if they say that they can buy more.",
+        {"on": {"type": "boolean"}}, ("on",),
+    )
+    def use_only_theirs(self, on: bool) -> str:
+        with self._lock:
+            state = self._copy()
+            state["only_theirs"] = on
+            self._commit(state)
+            return self._summary("Designs will use only what they have." if on else "Designs can use wood and screws that they would need to get.")
 
     @_action("Choose which tool to use for its job. For benches and clamps, this is the one to use first.", {"name": _NAME}, ("name",))
     def choose_tool(self, name: str) -> str:
@@ -1360,7 +1463,7 @@ class Workspace:
                 "picked": state["picked"],
                 "problems": built.problems, "to_do": built.to_do, "advice": built.advice,
                 "missing": [{"text": str(one), "tools": one.tools} for one in built.missing],
-                "asks": built.asks, "workshop": self._workshop_view(state), "uses": built.matched.uses,
+                "asks": built.asks, "only_theirs": state["only_theirs"], "workshop": self._workshop_view(state), "uses": built.matched.uses,
                 "undo": bool(self._undo), "redo": bool(self._redo),
                 "booklet": {
                     "state": booklet["state"], "message": booklet["message"], "current": booklet["key"] == key,
