@@ -23,12 +23,15 @@ class Tool:
     """Base class for every tool.
 
     Subclasses set ``name``, ``use`` (how to use it, in a sentence), ``cad`` and,
-    if there is something to watch out for, ``safety``.
+    if there is something to watch out for, ``safety``. Set ``everyday`` for tools
+    that are always to hand. The booklet lists those once, at the front, instead of
+    on every step.
     """
 
     name: str
     use: str
     safety: str = ""
+    everyday: bool = False
     cad: Path
 
     def __init__(self, *, cad: str | Path | None = None) -> None:
@@ -44,12 +47,14 @@ class TapeMeasure(Tool):
 
     name = "tape measure"
     use = "Hook the end over the wood and read the number at your mark."
+    everyday = True
     cad = MODELS / "tape_measure.step"
 
 
 class Pencil(Tool):
     name = "pencil"
     use = "Keep it sharp. A thin line is an accurate line."
+    everyday = True
     cad = MODELS / "pencil.step"
 
 
@@ -58,6 +63,7 @@ class TrySquare(Tool):
 
     name = "try square"
     use = "Press the thick part against the edge of the wood, then draw along the thin part."
+    everyday = True
     cad = MODELS / "try_square.step"
 
 
@@ -66,6 +72,7 @@ class Ruler(Tool):
 
     name = "ruler"
     use = "Line it up with both marks, then draw along it."
+    everyday = True
     cad = MODELS / "ruler.step"
 
 

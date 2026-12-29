@@ -53,6 +53,8 @@ few words, one small action at a time.
 - Every tool has its own CAD model, a STEP file in `src/woodtorch/models`. The
   origin is the point that does the work. For a brand's tool, subclass the general
   one and set `cad`.
+- Tools that are always to hand, such as a tape measure, set `everyday = True`. The
+  booklet lists them once at the front, not on every step.
 - Models are built by `scripts/make_tool_models.py`. It also saves the triangles
   used for drawing, so that users don't need the CAD library.
 - Steps must be physically possible. For example, glue can't be spread between two
@@ -132,5 +134,7 @@ Use pytest. Each geometry operation needs tests for:
 - Setup and the test command are in [README.md](README.md). Dependencies are
   declared in `pyproject.toml`.
 - Ask before adding a runtime dependency.
+- Record design decisions in [docs/decisions.md](docs/decisions.md): what, why and
+  what was left out. Keep each to a few lines.
 - Mark planned features as planned in the docs.
 - Never commit secrets or personal details.

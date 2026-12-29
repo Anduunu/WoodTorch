@@ -7,6 +7,7 @@ body{font:16px/1.4 system-ui,"Segoe UI",sans-serif;color:var(--ink);background:v
 max-width:1040px;margin:0 auto;padding:24px 16px}
 h1,h2,h3{font-family:var(--hand);font-weight:600;line-height:1.1}
 h1{font-size:54px;margin:0 0 4px}h2{font-size:38px;margin:40px 0 12px}h3{margin:0;font-size:30px}
+.group{margin:20px 0 10px}
 svg text{font-family:var(--hand);font-weight:600}
 svg{max-width:100%;height:auto;display:block}
 .cover svg{width:100%;border-radius:12px}
@@ -39,7 +40,7 @@ button:hover{background:#f3ebda}
 .fold{padding:0;width:34px;height:34px;line-height:1}
 .fold::before{content:"\2212";font-size:22px;font-weight:700}
 .folded .fold::before{content:"+"}
-.folded .get,.folded .warn,.folded .action:not(.check){display:none}
+.folded .get,.folded .action:not(.check){display:none}
 .folded .grid{grid-template-columns:minmax(0,480px);justify-content:center}
 .fold-all{margin:32px 0 0}
 @media print{button{display:none}.step.folded{break-before:auto;break-inside:avoid}.folded .grid{grid-template-columns:320px}

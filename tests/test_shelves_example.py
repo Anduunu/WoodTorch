@@ -1,5 +1,6 @@
 """Checks that the shelves example fits together."""
 
+from html import unescape
 from itertools import combinations
 
 import pytest
@@ -8,6 +9,7 @@ from shelves import build
 
 from woodtorch import Suitability, Table
 from woodtorch.guides import make_cards
+from woodtorch.instructions import instructions_html
 from woodtorch.project import CutStep
 
 
@@ -103,3 +105,14 @@ def test_a_table_needs_clamps():
     cards = [card for _, card in make_cards(build(bench=Table()))]
     assert cards[0].place == "On the sturdy table"
     assert "clamp" in [tool.name for tool in cards[0].tools]
+
+
+def test_everyday_tools_are_listed_once_at_the_front(shelves):
+    front, *steps = unescape(instructions_html(shelves)).split('<section class="step">')
+    beside_you, also_needed = front.split("Keep these beside you")[1].split("You'll also need")
+    for name in ("tape measure", "pencil", "try square", "ruler"):
+        assert f"<b>{name}</b>" in beside_you
+        assert f"<b>{name}</b>" not in also_needed
+        assert not any(f"</svg>{name}</div>" in step for step in steps)
+    assert "<b>tenon saw</b>" in also_needed
+    assert "</svg>tenon saw</div>" in steps[0]

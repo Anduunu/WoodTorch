@@ -31,7 +31,8 @@ def _styles() -> str:
     )
 
 
-# Folding a step hides everything except its title and its last picture.
+# Folding a step hides everything except its title, any warning and its last picture.
+# Steps start folded. Without JavaScript they stay open, so nothing is out of reach.
 _FOLDING = """
 const steps = [...document.querySelectorAll(".step")];
 function fold(step, folded) {
@@ -40,6 +41,7 @@ function fold(step, folded) {
 }
 for (const step of steps)
   step.querySelector(".fold").onclick = () => fold(step, !step.classList.contains("folded"));
+steps.forEach(step => fold(step, true));
 for (const button of document.querySelectorAll("[data-fold]"))
   button.onclick = () => steps.forEach(step => fold(step, button.dataset.fold === "yes"));
 """
@@ -89,6 +91,20 @@ def _tool_icon(pictures: _Pictures, tool: Tool) -> str:
     return pictures.icon(f"tool {tool.name}", tool_item(tool, vector(0, 0, 0)))
 
 
+def _tool_tiles(pictures: _Pictures, title: str, tools: list[Tool]) -> str:
+    """A titled group of tools for the front of the booklet, or nothing if it is empty."""
+    if not tools:
+        return ""
+    tiles = "".join(
+        f'<div class="tile">{_tool_icon(pictures, tool)}<b>{escape(tool.name)}</b>'
+        f"<p>{escape(tool.use)}</p>"
+        + (f'<p class="safe">{escape(tool.safety)}</p>' if tool.safety else "")
+        + "</div>"
+        for tool in tools
+    )
+    return f'<h3 class="group">{escape(title)}</h3><div class="grid small">{tiles}</div>'
+
+
 def _need(pictures: _Pictures, need: Need) -> str:
     icon = pictures.icon(f"need {need.label}", need.item)
     return f'<div class="need">{icon}<b>{need.count}&times;</b> {escape(need.label)}</div>'
@@ -99,7 +115,9 @@ def _step(pictures: _Pictures, count: int, total: int, card: Card) -> str:
     get = "".join(_need(pictures, need) for need in card.needs) + "".join(
         f'<div class="need tool">{_tool_icon(pictures, tool)}{escape(tool.name)}</div>'
         for tool in card.tools
+        if not tool.everyday  # Listed once, at the front.
     )
+    get = f'<div class="get">{get}</div>' if get else ""
     actions = ""
     for action in card.actions:
         picture = pictures.add(action.scene, 320, 250, f"{action.name}: {action.caption}")
@@ -115,7 +133,7 @@ def _step(pictures: _Pictures, count: int, total: int, card: Card) -> str:
         f'aria-label="Show or hide the details of step {count}"></button><span class="count">{count}</span>'
         f'<h3>{escape(card.title)}</h3>{badge}<span class="where">{escape(card.place)} '
         f"&middot; step {count} of {total}</span></div>"
-        f'<div class="get">{get}</div>{warning}<div class="grid">{actions}</div></section>'
+        f'{get}{warning}<div class="grid">{actions}</div></section>'
     )
 
 
@@ -132,12 +150,10 @@ def instructions_html(project: Project) -> str:
     for _, card in cards:
         for tool in card.tools:
             tools.setdefault(tool.name, tool)
-    tool_tiles = "".join(
-        f'<div class="tile">{_tool_icon(pictures, tool)}<b>{escape(tool.name)}</b>'
-        f"<p>{escape(tool.use)}</p>"
-        + (f'<p class="safe">{escape(tool.safety)}</p>' if tool.safety else "")
-        + "</div>"
-        for tool in tools.values()
+    everyday = [tool for tool in tools.values() if tool.everyday]
+    others = [tool for tool in tools.values() if not tool.everyday]
+    tool_groups = _tool_tiles(pictures, "Keep these beside you", everyday) + _tool_tiles(
+        pictures, "You'll also need" if everyday else "You'll need", others
     )
     stock = Counter((_size(b), b.wood.name) for b in project.stock.values())
     # Long boards are shown shortened, as they would be too thin to see.
@@ -187,7 +203,7 @@ def instructions_html(project: Project) -> str:
         "moving on. In every picture, the <b>bright wood</b> is what you are working on. "
         "Measurements are in millimetres, rounded to the nearest one.</p>"
         f'<h2 class="page">What to buy</h2><div class="grid small">{buy}</div>'
-        f'<h2 class="page">Your tools</h2><div class="grid small">{tool_tiles}</div>'
+        f'<h2 class="page">Your tools</h2>{tool_groups}'
         '<p class="fold-all"><button data-fold="yes">Show main pictures only</button> '
         '<button data-fold="no">Show every detail</button></p>'
         f'{steps}{dry}<h2 class="page">All the pieces</h2><div class="grid small">{pieces}</div>'
