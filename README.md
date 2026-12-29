@@ -91,18 +91,21 @@ python -m woodtorch_studio
 - **Your helper:** a chat that sets up the room and designs with you.
 - **Rough ideas:** your helper always sketches in pencil first, even for a small change,
   which it draws over your design. Choose a sketch, and it is then made properly.
-- **Your wood:** list what you can buy, such as 1x2s that are 1.8 m long. Designs use
-  it, and you are told if one needs something else.
-- **Workshop:** a second tab with a sketch of your own workshop: benches on the floor and hand
-  tools on the wall, all at their real size. If you have two benches, add both: your
-  instructions will use the second to hold up long boards and wide pieces. Take out what you don't
-  own, or add your own versions with their real sizes. If a design needs a tool you don't
-  have, you are told, and your helper can ask whether you could get one.
+- **Workshop:** a second tab with your own workshop in 3D, for everything you have to work
+  with. Give it the shape of your real shed or garage, then drag things to where you keep them:
+  tools on the walls, small things on a worktop, benches on the floor and wood against a wall.
+- **Your tools:** take out what you don't own, or add your own versions with their real sizes. If you
+  have two benches, add both: your instructions will use the second to hold up long boards and
+  wide pieces.
+- **Your wood and screws:** say how many you have of each size. Anything you don't have but can buy
+  is dotted. Your instructions then list what to take from your workshop and what to buy.
+- **Asking first:** if a design needs something that isn't in your workshop, a card beside the sketch
+  asks whether to add it. If you say no, your helper changes the design.
 
 The page opens straight away and shows what is loading. Loading PyTorch can take up to a
 minute after your computer starts.
 
-Your work is saved in a `WoodTorch` folder in your home folder. Your tools are saved in a
+Your work is saved in a `WoodTorch` folder in your home folder. Your workshop is saved in a
 `workshop` folder in this repo, which Git ignores. Both are there when you next start.
 
 **The chat uses [Claude Code](https://claude.com/claude-code)** if it is installed and

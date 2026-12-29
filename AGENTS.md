@@ -21,7 +21,8 @@ touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
 and `save_instructions` (a picture-led booklet). `Room` and its shapes describe the
 space, and `clashes` finds boards that pass through it or each other. `build_project`
 makes a project from plain data, and `edit_plan` changes part of that data. `missing_tools`
-says what a project needs that its toolbox lacks. The Studio is a first version of a page for
+says what a project needs that its toolbox lacks, and `Supplies` what someone needn't buy.
+`arrange` finds a place for everything in a workshop. The Studio is a first version of a page for
 beginners.
 Not started: screws that collide, fixing to walls, and CAD export. Update this section
 as that changes.
@@ -66,10 +67,18 @@ tools. Its tests are in `tests/studio`.
   raise `ValueError` in plain English and change nothing.
 - A `Workspace` holds one person's work and shares nothing. Keep it that way: an online
   version with sign-in is planned.
-- The Workshop tab holds the tools a person has. They are saved in `workshop.json`, apart from
-  the design, in this repo's `workshop` folder, which Git ignores. A design may be drawn
-  without the right tools, but instructions can't be made.
-- The wood list stores real sizes. Names such as 1x2 are only labels, because planed wood
+- The Workshop tab is one place for everything a person has: tools, wood and screws. They are
+  saved in `workshop.json`, apart from the design, in this repo's `workshop` folder, which Git
+  ignores. A design may be drawn without the right tools, but instructions can't be made.
+- Both tabs use the same live view. The workshop has a room of its own, so actions that change a
+  room take `in_workshop`. `arrange` in `workshop.py` decides where things go, and
+  `studio.js` works out the same places while something is dragged. Change both together.
+- Every place is saved, so that nothing moves unless the person moves it. Moving things must
+  never change the instructions.
+- Wood and screws say how many the person has. 0 means that they can buy it, and it is drawn dotted.
+- If a design needs something that isn't in the workshop, the page asks with a card. This is worked
+  out from the design, so that it doesn't rely on an AI remembering to ask.
+- Wood is stored by its real size. Names such as 1x2 are only labels, because planed wood
   is smaller. Never work out a size from a name without letting the person correct it.
 - The chat uses an `Assistant`, which works through MCP. `ClaudeCode` runs the person's own
   Claude Code if they have it. Never give it more than the Studio's tools, and keep the page
@@ -99,8 +108,8 @@ few words, one small action at a time.
 - Every operation has a `Guide` in `guides.py`, which always goes: get, prepare,
   perform, repeat, check. New operations need their own guide, or a `Method` for a
   new way of joining. Don't write steps by hand.
-- `kept` says where a tool goes in the sketch of a workshop, drawn by `workshop.py`: on the
-  "wall", on "top" of a workbench or on the "floor". Machines will go on the floor.
+- `kept` says where a tool goes in a workshop: on the "wall", on "top" of a workbench or on
+  the "floor". Machines will go on the floor.
 - When a guide uses another tool, add it to the rules in `needs.py` too.
 - Every tool has its own CAD model, a STEP file in `src/woodtorch/models`. The
   origin is the point that does the work. For a brand's tool, subclass the general

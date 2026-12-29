@@ -46,6 +46,19 @@ _MOST_JSON, _MOST_MODEL = 2_000_000, 25_000_000
 _LONGEST_MESSAGE = 4000
 
 
+def _sizes(query: dict[str, str]) -> dict[str, float | str]:
+    return {name: value if name == "wood" else float(value) for name, value in query.items()}
+
+
+# What can be drawn for the page, from the words after the "?" in its address.
+_DRAWN = {
+    "/api/tool-picture": ("image/svg+xml", lambda work, query: work.tool_picture(query.get("name", ""))),
+    "/api/wood-picture": ("image/svg+xml", lambda work, query: work.board_picture(**_sizes(query))),
+    "/api/screw-picture": ("image/svg+xml", lambda work, query: work.screw_picture(**_sizes(query))),
+    "/api/mesh": ("application/octet-stream", lambda work, query: work.mesh(query.get("look", ""))),
+}
+
+
 class StudioServer(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -163,14 +176,12 @@ class _Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/chat":
             self._json({"ready": self.server.assistant is not None, "said": self.server.transcript,
                         "about": self.server.assistant.about if self.server.assistant else "", "mcp": f"{self.server.url}/mcp"})
-        elif url.path in ("/api/tool-picture", "/api/wood-picture"):
-            draw = workspace.tool_picture if url.path == "/api/tool-picture" else workspace.wood_picture
+        elif url.path in _DRAWN:
+            kind, draw = _DRAWN[url.path]
             try:
-                self._send(draw(query.get("name", "")), "image/svg+xml")
+                self._send(draw(workspace, query), kind)
             except ValueError as error:
                 self._refuse(HTTPStatus.NOT_FOUND, str(error))
-        elif url.path == "/api/workshop-picture":
-            self._send(workspace.workshop_picture(), "image/png")
         elif url.path == "/instructions" and workspace.booklet:
             self._send(workspace.booklet, "text/html; charset=utf-8", rules=_BOOKLET_RULES)
         else:
@@ -300,7 +311,7 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def usual_workshop(folder: Path) -> Path:
-    """Where to save someone's tools: in their copy of the WoodTorch repo, if they have one.
+    """Where to save someone's workshop: in their copy of the WoodTorch repo, if they have one.
 
     Installed packages have no repo, so then it is with the rest of their work.
     """
@@ -315,7 +326,7 @@ def run(
     """Start the Studio, and keep it going until Ctrl+C.
 
     Work is saved in ``folder``, which is ``WoodTorch`` in your home folder by default. Your
-    tools are saved in ``workshop``, which is a folder in this repo by default.
+    tools, wood and screws are saved in ``workshop``, which is a folder in this repo by default.
     """
     folder = Path(folder) if folder is not None else Path.home() / "WoodTorch"
     workshop = Path(workshop) if workshop is not None else usual_workshop(folder)

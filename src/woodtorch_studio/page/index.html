@@ -30,9 +30,14 @@
 <p id="message" class="message" role="alert" hidden></p>
 
 <main inert>
-  <section class="space" data-tab="design" aria-labelledby="space-title">
+  <section class="space" aria-labelledby="space-title">
     <div class="bar">
       <h2 id="space-title">Your space</h2>
+      <div class="row" data-tab="workshop" hidden>
+        <button id="add-tool">+ Tool</button>
+        <button id="add-wood">+ Wood</button>
+        <button id="add-screws">+ Screws</button>
+      </div>
       <div class="row" id="adders">
         <button data-add="box">+ Box</button>
         <button data-add="cylinder">+ Pipe</button>
@@ -49,46 +54,33 @@
         <button data-look="front">Front</button>
         <button data-look="side">Side</button>
         <button data-look="above">Above</button>
-        <button data-look="wood" id="look-wood">Zoom to wood</button>
+        <button data-look="wood" id="look-wood" data-tab="design">Zoom to wood</button>
         <button data-zoom="1.25" aria-label="Zoom in">+</button>
         <button data-zoom="0.8" aria-label="Zoom out">&minus;</button>
       </div>
       <div id="details" class="details" hidden></div>
-      <div id="empty" class="empty" hidden>
-        <p>This is the corner of your room. Add what's in the way, then ask the helper for something to make.</p>
-        <button id="example">Try the example shelves</button>
-      </div>
-      <div id="ideas" class="ideas" role="group" aria-label="Rough sketches to choose from" hidden>
-        <div id="idea-cards" class="cards"></div>
-        <div class="choice"><p id="ideas-tip" aria-live="polite"></p><button id="idea-make" class="main">Make this one</button></div>
-        <button id="ideas-away" class="close" aria-label="Put the sketches away" title="Put the sketches away">×</button>
+      <div data-tab="design">
+        <div id="empty" class="empty" hidden>
+          <p>This is the corner of your room. Add what's in the way, then ask the helper for something to make.</p>
+          <button id="example">Try the example shelves</button>
+        </div>
+        <div id="ideas" class="ideas" role="group" aria-label="Rough sketches to choose from" hidden>
+          <div id="idea-cards" class="cards"></div>
+          <div class="choice"><p id="ideas-tip" aria-live="polite"></p><button id="idea-make" class="main">Make this one</button></div>
+          <button id="ideas-away" class="close" aria-label="Put the sketches away" title="Put the sketches away">×</button>
+        </div>
       </div>
     </div>
-    <p class="tips">Drag a thing to move it. Hold Shift to move it up and down. Drag the floor or a wall to look around, and scroll to zoom.</p>
+    <p class="tips" data-tab="workshop" hidden>Drag things to arrange your workshop. Tools hang on either wall, small things stand on a worktop, and wood leans on a wall. Anything dotted is something you can buy.</p>
+    <p class="tips" data-tab="design">Drag a thing to move it. Hold Shift to move it up and down. Drag the floor or a wall to look around, and scroll to zoom.</p>
     <div id="things" class="things row" role="group" aria-label="Things in your room"></div>
-    <div id="problems" aria-live="polite"></div>
-  </section>
-
-  <section class="workshop" data-tab="workshop" aria-labelledby="tools-title" hidden>
-    <div class="bar"><h2 id="tools-title">Your workshop</h2><button id="add-tool">+ Add a tool</button></div>
-    <p class="tips">These are the tools you have. Your designs and instructions use only these, so take out anything you don't own.</p>
-    <div id="lacking" aria-live="polite"></div>
-    <figure class="scene">
-      <img id="workshop-picture" alt="" width="1300" height="860">
-      <figcaption id="drawing" class="tips" hidden>Drawing your workshop…</figcaption>
-    </figure>
-    <div id="tools" class="tools"></div>
-    <div id="more" hidden>
-      <h3>Not in your workshop</h3>
-      <p class="tips">Add any of these if you have one.</p>
-      <div id="more-tools" class="tools"></div>
-    </div>
-    <p class="tips saved">Every change is saved for next time, in <span id="saved-in"></span></p>
+    <div id="problems" data-tab="design" aria-live="polite"></div>
   </section>
 
   <section class="chat" aria-labelledby="chat-title">
     <div class="bar"><h2 id="chat-title">Your helper</h2><button id="new-chat">Start again</button></div>
     <div id="said" class="said" role="log" aria-live="polite" tabindex="0"></div>
+    <div id="asks" aria-live="polite" hidden></div>
     <form id="ask">
       <p id="about" class="about" hidden></p>
       <textarea id="words" rows="3" maxlength="4000" aria-label="Message to your helper" placeholder="What would you like to make?"></textarea>
@@ -96,17 +88,18 @@
     </form>
   </section>
 
-  <section class="wide" data-tab="design" aria-labelledby="wood-title">
-    <div class="bar"><h2 id="wood-title">Your wood</h2><button id="add-wood">+ Add wood</button></div>
-    <p class="tips" id="wood-tip"></p>
-    <div id="wood" class="jobs"></div>
+  <section class="wide" data-tab="workshop" aria-labelledby="more-title" hidden>
+    <h2 id="more-title">Tools you could add</h2>
+    <p class="tips" id="more-tip"></p>
+    <div id="more-tools" class="tools"></div>
+    <p class="tips saved">Every change is saved for next time, in <span id="saved-in"></span></p>
   </section>
 
 </main>
 
 <dialog id="wood-box" aria-labelledby="wood-box-title">
   <form id="wood-form" method="dialog">
-    <h2 id="wood-box-title">Add wood you can buy</h2>
+    <h2 id="wood-box-title">Add wood</h2>
     <label>Common sizes<select id="wood-common"></select></label>
     <p class="tips">A 1x2 isn't really 1 by 2 inches, because planing makes it smaller. These are the usual US sizes. Wood differs between shops and countries, so measure yours and correct the numbers.</p>
     <label class="field"><span>Thickness</span><input id="wood-thickness" type="number" min="0" step="any"><i>mm</i></label>
@@ -114,8 +107,21 @@
     <label class="field"><span>Length</span><input id="wood-length" type="number" min="0" step="any"><i>mm</i></label>
     <label>Kind of wood<select id="wood-kind"></select></label>
     <label>What do you call it?<input id="wood-name" maxlength="40"></label>
+    <label class="field"><span>How many do you have? Leave it at 0 if you can buy it.</span><input id="wood-have" type="number" min="0" step="1" value="0"><i></i></label>
     <p id="wood-problem" class="warn" role="alert" hidden></p>
     <div class="row end"><button type="button" id="wood-cancel">Cancel</button><button class="main" id="wood-save">Add it</button></div>
+  </form>
+</dialog>
+
+<dialog id="screws-box" aria-labelledby="screws-box-title">
+  <form id="screws-form" method="dialog">
+    <h2 id="screws-box-title">Add wood screws</h2>
+    <p class="tips">The size is on the box, such as 4 x 40 mm. The first number is the thickness.</p>
+    <label class="field"><span>Thickness</span><input id="screws-diameter" type="number" min="0" step="any" value="4"><i>mm</i></label>
+    <label class="field"><span>Length</span><input id="screws-length" type="number" min="0" step="any" value="40"><i>mm</i></label>
+    <label class="field"><span>How many do you have? Leave it at 0 if you can buy them.</span><input id="screws-have" type="number" min="0" step="1" value="0"><i></i></label>
+    <p id="screws-problem" class="warn" role="alert" hidden></p>
+    <div class="row end"><button type="button" id="screws-cancel">Cancel</button><button class="main" id="screws-save">Add them</button></div>
   </form>
 </dialog>
 

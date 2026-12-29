@@ -30,7 +30,7 @@ _SKETCH = (
     "If they are only asking a question, just answer it. If they say that they want one of the sketches made, use "
     "choose_idea and stop.)\n\n"
 )
-_MAKE = "(Your job now is to make the sketch that they chose, and to fix every problem before you stop. Don't sketch.)\n\n"
+_MAKE = "(Your job now is to make the sketch that they chose, or the change that they ask for here, and to fix every problem before you stop. Don't sketch.)\n\n"
 LONGEST = 600.0  # Seconds before giving up on an answer.
 
 _IN_THE_CHAT = """You are the helper in the chat on the Studio's page. This changes some of the advice below:
@@ -44,6 +44,7 @@ _DOING = {
     "describe": "Looking at your room", "draw_picture": "Checking how it looks", "example_design": "Looking at an example",
     "sketch_idea": "Sketching an idea", "save_design": "Working out the design", "edit_design": "Changing the design",
     "add_space": "Marking out your space", "add_shape": "Marking out your space", "move_design": "Moving the design", "add_material": "Adding your wood",
+    "add_screws": "Adding your screws", "set_amount": "Updating your workshop", "remove_material": "Updating your workshop",
     "add_tool": "Updating your workshop", "remove_tool": "Updating your workshop",
 }
 

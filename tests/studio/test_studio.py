@@ -1,18 +1,18 @@
 import json
+import struct
 import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
-from functools import partial
 from http.client import HTTPConnection
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 import torch
 
 from woodtorch import build_project
-from woodtorch_studio import EXAMPLE, tool_shelf, wood_shelf
+from woodtorch_studio import EXAMPLE, supplies, tool_shelf
 from woodtorch_studio import claude_code
 from woodtorch_studio.assistant import Assistant, Reply
 from woodtorch_studio.claude_code import ClaudeCode
@@ -20,7 +20,6 @@ from woodtorch_studio.mcp import GUIDE
 from woodtorch_studio.server import StudioServer, usual_workshop
 from woodtorch_studio.workspace import Workspace
 from woodtorch.tools import MODELS, FoldingWorkbench
-from woodtorch.workshop import workshop_picture
 
 
 @pytest.fixture
@@ -518,6 +517,11 @@ def test_impossible_tools(workspace, arguments, message):
 # The workshop.
 
 
+def spots(workspace):
+    """Where each thing in the workshop is."""
+    return {item["name"]: item["place"] for item in workspace.view()["workshop"]["items"] if item["group"] == "kept"}
+
+
 def take_out(workspace, *names):
     for name in names:
         workspace.do("remove_tool", {"name": name})
@@ -557,10 +561,9 @@ def test_an_empty_workshop_still_shows_the_design(workspace):
 
 
 def test_two_benches_of_the_same_kind(shelves):
-    before = shelves.view()["workshop_key"]
     shelves.do("add_tool", {"kind": "folding workbench"})
     shelves.do("remove_tool", {"name": "sturdy table"})
-    assert shelves.view()["workshop_key"] != before
+    assert {"tool:folding workbench", "tool:folding workbench 2"} <= set(spots(shelves))
     toolbox = shelves._built.project.toolbox
     assert sorted(bench.label for bench in toolbox.benches) == ["", "folding workbench 2"]
     with pytest.raises(ValueError, match="already a tool"):  # Only benches are worth having twice.
@@ -582,31 +585,79 @@ def test_tools_that_are_not_owned_can_still_be_drawn(workspace):
         workspace.tool_picture("chisel")
 
 
-def test_the_whole_workshop_is_drawn(server, workspace, monkeypatch):
-    small = partial(workshop_picture, width=325, height=215)
-    monkeypatch.setattr("woodtorch_studio.workspace.workshop_picture", small)
-    status, first = ask(server, "GET", "/api/workshop-picture")
-    assert status == 200 and first.startswith(b"\x89PNG")
-    key = workspace.view()["workshop_key"]
-    workspace.do("choose_tool", {"name": "sturdy table"})
-    assert workspace.view()["workshop_key"] == key  # It looks the same, whichever is in use.
-    take_out(workspace, "drill")
-    assert workspace.view()["workshop_key"] != key
-    assert ask(server, "GET", "/api/workshop-picture")[1] != first
+def test_everything_in_the_workshop_can_be_drawn(server, workspace):
+    workspace.do("add_screws", {"length": 40, "diameter": 4, "have": 20})
+    shelves_wood(workspace)
+    items = [item for item in workspace.view()["workshop"]["items"] if item["group"] == "kept"]
+    assert {item["name"].split(":")[0] for item in items} == {"tool", "wood", "screws"}
+    for item in items:
+        if item["mesh"]:
+            status, data = ask(server, "GET", f"/api/mesh?look={quote(item['mesh'])}")
+            corners = struct.unpack("11f", data[:44])[:3]
+            assert status == 200 and len(data) % 44 == 0
+            assert all(abs(corner) <= size + 1 for corner, size in zip(corners, item["size"]))
+        else:
+            assert item["to_buy"] and len(item["boards"]) == 1
+    assert ask(server, "GET", "/api/mesh?look=hammer")[0] == 404
+    assert ask(server, "GET", "/api/wood-picture?length=1800&width=40&thickness=20&wood=pine")[1].startswith(b"<svg ")
+    assert ask(server, "GET", "/api/screw-picture?length=40&diameter=4")[1].startswith(b"<svg ")
+    for bad in ("length=0&diameter=4", "length=x&diameter=4", "length=40"):
+        assert ask(server, "GET", f"/api/screw-picture?{bad}")[0] == 404
 
 
-def test_a_picture_can_be_asked_for_twice_at_once(workspace, monkeypatch):
-    drawn = []
+def test_arranging_the_workshop(shelves, tmp_path):
+    before, booklet = spots(shelves), shelves._booklet_key(shelves._state, shelves._built)
+    place = {"on": "right", "from_corner": 900, "up": 1200}
+    shelves.do("move_in_workshop", {"key": "tool:drill", **place})
+    assert spots(shelves) == {**before, "tool:drill": place}  # Nothing else moves.
+    shelves.do("move_in_workshop", {"key": "tool:sturdy table", "on": "floor", "x": 1300, "y": 400, "turn": 90})
+    assert spots(shelves)["tool:wood glue"] == before["tool:wood glue"]  # It is still on the table.
+    assert shelves._booklet_key(shelves._state, shelves._built) == booklet  # The instructions haven't changed.
+    assert spots(Workspace(tmp_path)) == spots(shelves)
+    shelves.do("undo")
+    shelves.do("undo")
+    assert spots(shelves) == before
 
-    def draw(tools):
-        drawn.append(len(tools))
-        time.sleep(0.2)
-        return b"picture"
 
-    monkeypatch.setattr("woodtorch_studio.workspace.workshop_picture", draw)
-    with ThreadPoolExecutor(4) as pool:
-        assert list(pool.map(lambda _: workspace.workshop_picture(), range(4))) == [b"picture"] * 4
-    assert len(drawn) == 1
+@pytest.mark.parametrize("arguments, message", [
+    ({"key": "tool:drill", "on": "floor", "x": 0, "y": 0, "turn": 0}, "can't go there"),
+    ({"key": "tool:drill", "on": "back"}, "needs: from_corner, up"),
+    ({"key": "tool:hammer", "on": "back", "from_corner": 0, "up": 0}, "isn't in the workshop"),
+])
+def test_impossible_places(workspace, arguments, message):
+    before = spots(workspace)
+    with pytest.raises(ValueError, match=message):
+        workspace.do("move_in_workshop", arguments)
+    assert spots(workspace) == before
+
+
+def test_small_things_only_stand_on_worktops(workspace):
+    workspace.do("move_in_workshop", {"key": "tool:wood glue", "on": "top", "bench": "tool:drill", "x": 0, "y": 0, "turn": 0})
+    assert spots(workspace)["tool:wood glue"]["bench"] == "tool:sturdy table"
+
+
+def test_a_shelf_goes_up_when_there_is_no_bench(workspace):
+    take_out(workspace, "folding workbench", "sturdy table")
+    assert spots(workspace)["tool:wood glue"]["bench"] == "shelf"
+    workspace.do("move_in_workshop", {"key": "shelf", "on": "right", "from_corner": 900, "up": 1100})
+    assert spots(workspace)["shelf"]["on"] == "right"
+
+
+def test_the_workshop_has_a_room_of_its_own(workspace):
+    workspace.do("add_shape", {"kind": "box", "width": 400, "height": 900, "x": 100, "y": 100, "in_workshop": True})
+    workspace.do("add_space", {"wall": "right", "width": 500, "height": 900, "depth": 150, "in_workshop": True})
+    workspace.do("change_thing", {"name": "Box", "new_name": "Cupboard", "in_workshop": True})
+    table = spots(workspace)["tool:sturdy table"]
+    workspace.do("set_room", {"width": 3600, "in_workshop": True})
+    view = workspace.view()
+    assert view["shapes"] == view["spaces"] == [] and view["room"]["width"] == 2000
+    assert view["workshop"]["room"]["width"] == 3600
+    assert view["workshop"]["shapes"][0]["name"] == "Cupboard" and view["workshop"]["shapes"][0]["x"] == 1100
+    assert spots(workspace)["tool:sturdy table"]["x"] == table["x"] + 1000  # The same distance from the corner.
+    with pytest.raises(ValueError, match="deeper than the wall"):
+        workspace.do("change_thing", {"name": "Alcove", "depth": 900, "in_workshop": True})
+    workspace.do("remove_thing", {"name": "Alcove", "in_workshop": True})
+    assert workspace.view()["workshop"]["spaces"] == []
 
 
 def test_a_tool_can_not_take_the_name_of_another_kind(workspace):
@@ -657,7 +708,7 @@ def test_the_workshop_is_saved_in_the_repo(tmp_path):
     assert "/workshop/" in (repo / ".gitignore").read_text(encoding="utf-8").splitlines()
 
 
-# Wood.
+# Wood and screws.
 
 
 def shelves_wood(workspace):
@@ -665,24 +716,77 @@ def shelves_wood(workspace):
         workspace.do("add_material", {"name": name, "length": length, "width": width, "thickness": 20})
 
 
-def test_any_wood_will_do_until_some_is_listed(shelves):
-    assert not any("board" in advice for advice in shelves.view()["advice"])
-
-
-def test_a_design_is_checked_against_the_wood_list(shelves):
-    shelves.do("add_material", {"name": "1x2, 1.8 m", "length": 1800, "width": 38.1, "thickness": 19.05})
+def test_the_page_asks_about_what_is_not_in_the_workshop(shelves):
+    asks = shelves.view()["asks"]
+    assert [ask["kind"] for ask in asks] == ["wood"] * 3 + ["screws"] * 2 and not shelves.view()["advice"]
+    assert "needs 2 pine boards of 2400 x 40 x 20 mm, which aren't in your workshop" in asks[0]["text"]
     said = shelves.do("describe")
-    assert "This needs 2 pine boards of 2400 x 40 x 20 mm, which aren't on your wood list" in said
-    assert "1x2, 1.8 m" in said
-    assert not shelves.view()["to_do"]  # They may still buy other wood.
+    assert "ASKING THEM: This needs 2 pine boards" in said and "don't add it yourself" in said
+    # Saying yes adds what the card describes.
+    for ask in asks:
+        shelves.do("add_material" if ask["kind"] == "wood" else "add_screws",
+                   {k: v for k, v in ask["entry"].items() if ask["kind"] == "wood" or k != "name"})
+    view = shelves.view()
+    assert view["asks"] == [] and len(view["materials"]) == 3 and len(view["screws"]) == 2
+    assert view["uses"][asks[0]["entry"]["name"]] == 2
 
-    shelves.do("remove_material", {"name": "1x2, 1.8 m"})
+
+def test_saying_no_lets_an_ai_change_the_design(shelves):
+    change = {"sizes": {"width": 620}}
+    with pytest.raises(ValueError, match="Sketch this first"):
+        shelves.do_for_ai("edit_design", change)
+    ask = shelves.view()["asks"][0]
+    shelves.do("say_no", {"what": ask["what"]})
+    view = shelves.view()
+    assert ask["what"] not in [one["what"] for one in view["asks"]] and "Change the design" in view["advice"][0]
+    assert f'"they_can_not_get": ["{ask["what"]}"]' in shelves.do("describe")
+    shelves.do_for_ai("edit_design", change)
+    with pytest.raises(ValueError, match="doesn't need that any more"):
+        shelves.do("say_no", {"what": ask["what"]})
+    shelves.do("add_material", ask["entry"])  # They found some after all.
+    assert '"they_can_not_get": []' in shelves.do("describe")
+
+
+def test_the_page_asks_about_tools_too(shelves):
+    take_out(shelves, "wood glue")
+    ask = shelves.view()["asks"][-1]
+    assert ask["kind"] == "tool" and ask["tools"] == ["wood glue"]
+    shelves.do("say_no", {"what": ask["what"]})
+    assert "tool" not in [one["kind"] for one in shelves.view()["asks"]] and shelves.view()["missing"]
+    shelves.do("add_tool", {"kind": "wood glue"})
+    take_out(shelves, "wood glue")
+    assert shelves.view()["asks"][-1]["kind"] == "tool"  # They had some after all, so ask again.
+
+
+def test_what_they_have_is_taken_from_the_workshop_first(shelves):
     shelves_wood(shelves)
-    assert not any("wood list" in advice for advice in shelves.view()["advice"])
-    assert shelves._built.shop_names["batten 1"] == "1x2"
-    shelves.do("add_material", {"name": "oak", "length": 1800, "width": 40, "thickness": 20, "wood": "white oak"})
-    shelves.do("remove_material", {"name": "1x2"})
-    assert any("2400 x 40 x 20" in advice for advice in shelves.view()["advice"])
+    shelves.do("add_screws", {"length": 35, "diameter": 4})
+    shelves.do("set_amount", {"name": "1x2", "have": 1})
+    shelves.do("set_amount", {"name": "4 x 35 mm screws", "have": 5})
+    owned = shelves._built.matched.owned
+    assert owned.boards == {"batten 1"} and owned.screws[4, 35] == 5
+    with pytest.raises(ValueError, match="whole number"):
+        shelves.do("set_amount", {"name": "1x2", "have": 1.5})
+    with pytest.raises(ValueError, match="no wood or screws called"):
+        shelves.do("set_amount", {"name": "2x4", "have": 1})
+
+
+def test_a_bigger_bundle_of_wood_moves_if_it_has_to(workspace):
+    shelves_wood(workspace)
+    before = spots(workspace)
+    workspace.do("set_amount", {"name": "1x2", "have": 24})
+    after = spots(workspace)
+    assert after["wood:1x2"] != before["wood:1x2"]
+    assert {**after, "wood:1x2": None} == {**before, "wood:1x2": None}
+
+
+def test_screws_are_known_by_their_size(workspace):
+    workspace.do("add_screws", {"length": 40, "diameter": 3.5, "have": 100})
+    assert workspace.view()["screws"][0]["name"] == "3.5 x 40 mm screws"
+    with pytest.raises(ValueError, match="already some 3.5 x 40 mm"):
+        workspace.do("add_screws", {"length": 40, "diameter": 3.5})
+    workspace.do("remove_material", {"name": "3.5 x 40 mm screws"})
+    assert workspace.view()["screws"] == []
 
 
 @pytest.mark.parametrize("changes, message", [
@@ -698,33 +802,45 @@ def test_impossible_wood(workspace, changes, message):
     assert workspace.view()["materials"] == []
 
 
-def test_wood_needs_its_own_name_and_can_be_drawn(workspace):
+def test_wood_needs_its_own_name(workspace):
     wood = {"name": "1x2", "length": 1800, "width": 38, "thickness": 19}
     workspace.do("add_material", wood)
     with pytest.raises(ValueError, match="already"):
         workspace.do("add_material", wood)
-    assert workspace.wood_picture("1x2").startswith("<svg ")
-    with pytest.raises(ValueError, match="no wood called"):
-        workspace.wood_picture("2x4")
+
+
+def test_wood_is_given_the_name_people_use():
+    batten = {"length": 1800, "width": 38.1, "thickness": 19.05, "wood": "pine"}
+    assert supplies.wood_name(batten) == "1x2, 1.8 m"
+    assert supplies.wood_name({**batten, "width": 40, "thickness": 20, "wood": "white oak"}) == "white oak 40 x 20, 1.8 m"
 
 
 def test_common_wood_is_smaller_than_its_name():
-    assert wood_shelf.COMMON["1x2"] == {"thickness": 19.05, "width": 38.1}
+    assert supplies.COMMON["1x2"] == {"thickness": 19.05, "width": 38.1}
 
 
 def test_the_shopping_list_uses_the_names_of_the_wood(shelves):
     shelves_wood(shelves)
-    assert shelves._built.shop_names == {
+    assert shelves._built.matched.names == {
         "batten 1": "1x2", "batten 2": "1x2", "lower shelf board": "lower", "upper shelf board": "upper",
     }
 
 
-def test_work_saved_before_there_was_a_wood_list_still_opens(shelves, tmp_path):
-    file = tmp_path / "workspace.json"
-    state = json.loads(file.read_text(encoding="utf-8"))
-    del state["materials"]
-    file.write_text(json.dumps(state), encoding="utf-8")
-    assert Workspace(tmp_path).view()["materials"] == []
+def test_wood_from_an_older_version_moves_to_the_workshop(shelves, tmp_path):
+    """It was saved with the design, and nothing had an amount, a place or a room."""
+    design, workshop = tmp_path / "workspace.json", tmp_path / "workshop.json"
+    old = json.loads(workshop.read_text(encoding="utf-8"))
+    tools = {"tools": [{k: v for k, v in tool.items() if k != "place"} for tool in old["tools"]], "chosen": old["chosen"]}
+    workshop.write_text(json.dumps(tools), encoding="utf-8")
+    state = json.loads(design.read_text(encoding="utf-8"))
+    del state["refused"]
+    wood = {"name": "1x2", "length": 2400, "width": 40, "thickness": 20, "wood": "pine"}
+    design.write_text(json.dumps({**state, "materials": [wood]}), encoding="utf-8")
+    again = Workspace(tmp_path)
+    assert again.view()["materials"][0] | {"place": None} == {**wood, "have": 0, "place": None}
+    again.do("set_amount", {"name": "1x2", "have": 2})
+    assert "materials" not in json.loads(design.read_text(encoding="utf-8"))
+    assert Workspace(tmp_path).view()["materials"][0]["have"] == 2
 
 
 def test_adding_a_cad_model(workspace):
@@ -888,7 +1004,7 @@ def test_chat_without_an_ai(server):
 
 
 def test_making_instructions(shelves, monkeypatch):
-    monkeypatch.setattr("woodtorch_studio.workspace.instructions_html", lambda project, names: f"<h1>{project.name}")
+    monkeypatch.setattr("woodtorch_studio.workspace.instructions_html", lambda project, *_: f"<h1>{project.name}")
     shelves.make_booklet()
     deadline = time.time() + 20
     while shelves.view()["booklet"]["state"] != "ready" and time.time() < deadline:

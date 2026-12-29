@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from array import array
 from collections.abc import Mapping
 
 import torch
@@ -160,6 +161,15 @@ def _mesh(quads: list[Quad]) -> Mesh:
         torch.tensor(shapes, dtype=torch.float64), torch.tensor(faces),
         torch.tensor([known.index(o) for o in owners]), vector(*_PAPER).expand(count, 3),
     )
+
+
+def mesh_bytes(mesh: Mesh) -> bytes:
+    """A mesh as 11 small floats for each triangle: its corners, how light it is, and its body."""
+    count = len(mesh.triangles)
+    # Dark parts get a little tone, so that tools are easy to recognise. This matches render.py.
+    tone = 0.78 + 0.22 * mesh.colours.mean(-1, keepdim=True)
+    rows = torch.cat((mesh.triangles.reshape(count, 9), tone, mesh.bodies[:, None].double()), -1)
+    return array("f", rows.flatten().tolist()).tobytes()
 
 
 def picture(

@@ -16,6 +16,7 @@ from woodtorch.guides import (
     Card, Need, Workshop, make_cards, number, piece_item, shortened, tool_item, tool_key, wood,
 )
 from woodtorch.mesh import vector
+from woodtorch.needs import Supplies, screws_needed
 from woodtorch.project import CutStep, Project
 from woodtorch.render import WHITE, Item, Scene
 from woodtorch.tools import Clamp, Tool
@@ -257,11 +258,48 @@ def _plan(pictures: _Pictures, project: Project, shop: Workshop, cards: list) ->
     return f'<nav class="plan" id="plan" aria-label="The plan">{page}</nav>{strips}'
 
 
-def instructions_html(project: Project, shop_names: Mapping[str, str] | None = None) -> str:
+def _supply_tiles(pictures: _Pictures, project: Project, cards: list, shop_names: Mapping[str, str], supplies: Supplies | None) -> str:
+    """The wood, screws and glue, with what they already have apart from what they must buy."""
+    have = buy = ""
+    owned = supplies or Supplies()
+    stock = Counter(
+        (name not in owned.boards, _size(b), b.wood.name, shop_names.get(name, "")) for name, b in project.stock.items()
+    )
+    # Long boards are shown shortened, as they would be too thin to see.
+    boards = {(_size(b), b.wood.name): shortened(b) for b in project.stock.values()}
+    for (to_buy, size, name, asked), count in stock.items():
+        tile = (
+            f'<div class="tile">{pictures.icon(f"stock {size}", piece_item(boards[size, name]))}'
+            f"<b>{count}&times; {escape(name)} board</b>"
+            + (f"<p><i>{escape(asked)}</i></p>" if asked else "")
+            + f"<p>{size}</p></div>"
+        )
+        have, buy = (have, buy + tile) if to_buy else (have + tile, buy)
+    items = {need.label: need.item for _, card in cards for need in card.needs}
+    for (diameter, length), needed in screws_needed(project).items():
+        label = f"screw {diameter:g} x {length:g} mm"
+        got = min(needed, owned.screws.get((diameter, length), 0))
+        tiles = [
+            f'<div class="tile">{pictures.icon(f"need {label}", items[label])}<b>{count}&times; wood screw</b>'
+            f"<p>{diameter:g} &times; {length:g} mm</p></div>" if count else "" for count in (got, needed - got)
+        ]
+        have, buy = have + tiles[0], buy + tiles[1]
+    if any(c.glued for step in project.joins for c in step.connections):
+        tile = f'<div class="tile">{_tool_icon(pictures, project.toolbox.glue)}<b>wood glue</b></div>'
+        have, buy = (have, buy + tile) if supplies is None else (have + tile, buy)
+    have = f'<h2 class="page">Take from your workshop</h2><div class="grid small">{have}</div>' if have else ""
+    buy = f'<div class="grid small">{buy}</div>' if buy else "<p>Nothing. You have it all in your workshop.</p>"
+    return f'{have}<h2 class="page">What to buy</h2>{buy}'
+
+
+def instructions_html(
+    project: Project, shop_names: Mapping[str, str] | None = None, supplies: Supplies | None = None,
+) -> str:
     """Return the instructions as a single web page.
 
     ``shop_names`` says what to ask for when buying each board, such as
     ``{"batten 1": "1x2"}``. Boards without one are described by their wood and size.
+    ``supplies`` is what they already have, which is listed apart from what they must buy.
     """
     shop_names = shop_names or {}
     cards, shop, pictures = make_cards(project), Workshop(project), _Pictures()
@@ -278,29 +316,7 @@ def instructions_html(project: Project, shop_names: Mapping[str, str] | None = N
     tool_groups = _tool_tiles(pictures, "Keep these beside you", everyday, clamps) + _tool_tiles(
         pictures, "You'll also need" if everyday else "You'll need", others, clamps
     )
-    asked_for = {name: shop_names.get(name, "") for name in project.stock}
-    stock = Counter((_size(b), b.wood.name, asked_for[name]) for name, b in project.stock.items())
-    # Long boards are shown shortened, as they would be too thin to see.
-    boards = {(_size(b), b.wood.name): shortened(b) for b in project.stock.values()}
-    buy = "".join(
-        f'<div class="tile">{pictures.icon(f"stock {size}", piece_item(boards[size, name]))}'
-        f"<b>{count}&times; {escape(name)} board</b>"
-        + (f"<p><i>{escape(asked)}</i></p>" if asked else "")
-        + f"<p>{size}</p></div>"
-        for (size, name, asked), count in stock.items()
-    )
-    screws: Counter = Counter()
-    for step in project.joins:
-        for connection in step.connections:
-            for joint in connection.screws:
-                screws[number(joint.params[4]), number(joint.params[3])] += 1
-    items = {need.label: need.item for _, card in cards for need in card.needs}
-    for (diameter, length), count in screws.items():
-        label = f"screw {diameter:g} x {length:g} mm"
-        icon = pictures.icon(f"need {label}", items[label])
-        buy += f'<div class="tile">{icon}<b>{count}&times; wood screw</b><p>{diameter:g} &times; {length:g} mm</p></div>'
-    if any(c.glued for step in project.joins for c in step.connections):
-        buy += f'<div class="tile">{_tool_icon(pictures, project.toolbox.glue)}<b>wood glue</b></div>'
+    supply_tiles = _supply_tiles(pictures, project, cards, shop_names, supplies)
     pieces = "".join(
         f'<div class="tile">{pictures.icon(f"need {cut.name}", piece_item(cut.piece, key))}'
         f"<b>{key}: {cut.times}&times; {escape(cut.name)}</b><p>{_size(cut.piece)}</p></div>"
@@ -331,7 +347,7 @@ def instructions_html(project: Project, shop_names: Mapping[str, str] | None = N
         "<h2>How to use this booklet</h2><p>Do the steps in order, and finish each check before "
         "moving on. In every picture, the <b>bright wood</b> is what you are working on. "
         "Measurements are in millimetres, rounded to the nearest one.</p>"
-        f'<h2 class="page">What to buy</h2><div class="grid small">{buy}</div>'
+        f"{supply_tiles}"
         f'<h2 class="page">Your tools</h2>{tool_groups}'
         f'</div>{steps}<div class="panel" id="pieces" tabindex="-1"><h2 class="page">All the pieces</h2><div class="grid small">{pieces}</div></div>'
         f"<script>{_CHOOSING}</script></body></html>\n"

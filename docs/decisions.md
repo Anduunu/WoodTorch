@@ -3,6 +3,30 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## The workshop is one place for everything you have (2026-12-29)
+
+- **Decision:** wood and screws moved into the Workshop tab, beside the tools, and it is now a live 3D
+  room that people arrange by dragging. Tools snap to the walls, small things to a worktop and
+  benches to the floor. Wood leans on a wall, and screws are in boxes.
+- **Why:** it is one place to look, and making your own workshop is fun. Snapping keeps it
+  looking right without any skill. This replaces the drawn picture of the workshop.
+- **Left out:** more than one corner, furniture, and stopping people from putting things in the way.
+
+## Wood and screws have an amount (2026-12-29)
+
+- **Decision:** each size says how many someone has. 0 means that they can buy it, and it is
+  drawn dotted. Instructions list what to take from the workshop apart from what to buy.
+- **Why:** people want to use up what they have, and to know what is left to get.
+- **Left out:** taking away what was used once something is built, and wood that is longer than the
+  design needs. Boards still have to match in size.
+
+## The page asks before adding to the workshop (2026-12-29)
+
+- **Decision:** a card asks about anything a design needs that isn't there. It is worked out from the
+  design, not sent by the AI. Saying no is remembered with the design, and tells the helper to change it.
+- **Why:** an AI can forget to ask, or add things that someone doesn't have.
+- **Left out:** asking about everything at once. One at a time is calmer.
+
 ## Glued joints must be clamped (2026-12-29)
 
 - **Decision:** `join` refuses glue where a clamp can't reach. The booklet has a "Clamp" step
@@ -98,7 +122,7 @@ left out. Newest first.
   Each type of tool says where it is kept: on the wall, a worktop or the floor.
 - **Why:** seeing your own workshop is a friendlier check than a list, and new machines
   will only need a CAD model and a place.
-- **Left out:** arranging the tools yourself.
+- **Left out:** arranging the tools yourself (since added).
 
 ## Designs use only the tools in the workshop (2026-12-29)
 
@@ -130,7 +154,7 @@ left out. Newest first.
 - **Decision:** people list the wood they can buy. A name such as 1x2 is a label that
   fills in the usual US size, which they can correct.
 - **Why:** planed wood is smaller than its name, and differs between countries.
-- **Left out:** usual sizes for other countries, and counting how much someone has.
+- **Left out:** usual sizes for other countries, and counting how much someone has (since added).
 
 ## The booklet opens with a plan (2026-12-29)
 
