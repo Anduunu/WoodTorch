@@ -28,9 +28,10 @@ class Missing:
     tools: tuple[str, ...]
     why: str
     instead: str
+    more: bool = False  # Whether they have one, but need another.
 
     def __str__(self) -> str:
-        some = "some" if self.job == "glue" else "an" if self.tools[0].startswith("F-") else "a"
+        some = "another" if self.more else "some" if self.job == "glue" else "an" if self.tools[0].startswith("F-") else "a"
         names = " or ".join(filter(None, (", ".join(self.tools[:-1]), self.tools[-1])))
         return f"This needs {some} {names}, {self.why}. {self.instead}"
 
@@ -136,9 +137,17 @@ def missing_tools(project: Project, owned: Collection[str] | None = None) -> lis
         lacking.discard("square")  # A ruler would do both.
     found = {job: missing for job, missing in _MISSING.items() if job in lacking}
     # Some joints are too thick for some clamps. The project has already found the smallest that will do.
-    smallest = max((CLAMPS.index(join.clamp) for join in project.joins if join.clamp in CLAMPS), default=0)
-    if smallest:
-        big_enough = replace(_MISSING["clamp"], tools=tuple(clamp.name for clamp in CLAMPS[smallest:]))
+    used = [clamp for join in project.joins for clamp in join.clamps]
+    to_get = [CLAMPS.index(clamp) for clamp in used if clamp in CLAMPS and clamp not in project.toolbox.clamps]
+    too_few = next((clamp for join in project.joins for clamp in join.clamps if join.clamps.count(clamp) > clamp.count), None)
+    if too_few is not None and not to_get and "clamp" not in found:
+        found["clamp"] = replace(
+            _MISSING["clamp"], tools=tuple(clamp.name for clamp in CLAMPS if clamp.opens >= min(too_few.opens, CLAMPS[-1].opens)),
+            why="because two joints have to be held at once until the glue sets",
+            instead="Otherwise, join them with screws alone.", more=True,
+        )
+    if to_get:
+        big_enough = replace(_MISSING["clamp"], tools=tuple(clamp.name for clamp in CLAMPS[max(to_get) :]))
         if "clamp" not in found:
             big_enough = replace(
                 big_enough, why="because no clamp that you have can reach around all the joints",

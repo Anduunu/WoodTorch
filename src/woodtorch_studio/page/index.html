@@ -35,8 +35,8 @@
       <h2 id="space-title">Your space</h2>
       <div class="row" data-tab="workshop" hidden>
         <button id="choose-tools">+ Tools</button>
-        <button id="add-wood">+ Wood</button>
-        <button id="add-screws">+ Screws</button>
+        <button id="choose-wood">+ Wood</button>
+        <button id="choose-screws">+ Screws</button>
       </div>
       <div class="row" id="adders">
         <button data-add="box">+ Box</button>
@@ -90,43 +90,55 @@
 
 </main>
 
-<dialog id="wood-box" aria-labelledby="wood-box-title">
+<dialog id="tools-box" class="picker" aria-labelledby="tools-box-title">
+  <div class="bar"><h2 id="tools-box-title">Which tools do you have?</h2><button class="main" data-close>Done</button></div>
+  <p class="tips">Your designs and instructions use only what you choose here, so leave out anything you don't own.</p>
+  <div class="shelves">
+    <nav aria-label="Sections"></nav>
+    <div class="list" tabindex="-1"></div>
+  </div>
+</dialog>
+<dialog id="wood-box" class="picker" aria-labelledby="wood-box-title">
+  <div class="bar"><h2 id="wood-box-title">Which wood do you have?</h2><button class="main" data-close>Done</button></div>
+  <p class="tips">Add each size that you have or can buy. Your designs are made from these.</p>
+  <div class="shelves">
+    <nav aria-label="Sections"></nav>
+    <div class="list" tabindex="-1"></div>
+  </div>
+</dialog>
+<dialog id="screws-box" class="picker" aria-labelledby="screws-box-title">
+  <div class="bar"><h2 id="screws-box-title">Which screws do you have?</h2><button class="main" data-close>Done</button></div>
+  <p class="tips">Add each size that you have or can buy. The size is on the box, with the thickness first.</p>
+  <div class="shelves">
+    <nav aria-label="Sections"></nav>
+    <div class="list" tabindex="-1"></div>
+  </div>
+</dialog>
+<dialog id="new-wood-box" aria-labelledby="new-wood-title">
   <form id="wood-form" method="dialog">
-    <h2 id="wood-box-title">Add wood</h2>
-    <label>Common sizes<select id="wood-common"></select></label>
-    <p class="tips">A 1x2 isn't really 1 by 2 inches, because planing makes it smaller. These are the usual US sizes. Wood differs between shops and countries, so measure yours and correct the numbers.</p>
+    <h2 id="new-wood-title">Add wood</h2>
+    <p class="tips">Wood differs between shops and countries, so measure yours and correct these numbers.</p>
     <label class="field"><span>Thickness</span><input id="wood-thickness" type="number" min="0" step="any"><i>mm</i></label>
     <label class="field"><span>Width</span><input id="wood-width" type="number" min="0" step="any"><i>mm</i></label>
     <label class="field"><span>Length</span><input id="wood-length" type="number" min="0" step="any"><i>mm</i></label>
     <label>Kind of wood<select id="wood-kind"></select></label>
     <label>What do you call it?<input id="wood-name" maxlength="40"></label>
-    <label class="field"><span>How many do you have? Leave it at 0 if you can buy it.</span><input id="wood-have" type="number" min="0" step="1" value="0"><i></i></label>
+    <label class="field"><span>How many do you have? Leave it at 0 if you'll buy it.</span><input id="wood-have" type="number" min="0" step="1" value="0"><i></i></label>
     <p id="wood-problem" class="warn" role="alert" hidden></p>
     <div class="row end"><button type="button" id="wood-cancel">Cancel</button><button class="main" id="wood-save">Add it</button></div>
   </form>
 </dialog>
-
-<dialog id="screws-box" aria-labelledby="screws-box-title">
+<dialog id="new-screws-box" aria-labelledby="new-screws-title">
   <form id="screws-form" method="dialog">
-    <h2 id="screws-box-title">Add wood screws</h2>
+    <h2 id="new-screws-title">Add wood screws</h2>
     <p class="tips">The size is on the box, such as 4 x 40 mm. The first number is the thickness.</p>
-    <label class="field"><span>Thickness</span><input id="screws-diameter" type="number" min="0" step="any" value="4"><i>mm</i></label>
-    <label class="field"><span>Length</span><input id="screws-length" type="number" min="0" step="any" value="40"><i>mm</i></label>
-    <label class="field"><span>How many do you have? Leave it at 0 if you can buy them.</span><input id="screws-have" type="number" min="0" step="1" value="0"><i></i></label>
+    <label class="field"><span>Thickness</span><input id="screws-diameter" type="number" min="0" step="any"><i>mm</i></label>
+    <label class="field"><span>Length</span><input id="screws-length" type="number" min="0" step="any"><i>mm</i></label>
+    <label class="field"><span>How many do you have? Leave it at 0 if you'll buy them.</span><input id="screws-have" type="number" min="0" step="1" value="0"><i></i></label>
     <p id="screws-problem" class="warn" role="alert" hidden></p>
     <div class="row end"><button type="button" id="screws-cancel">Cancel</button><button class="main" id="screws-save">Add them</button></div>
   </form>
 </dialog>
-
-<dialog id="tools-box" class="picker" aria-labelledby="tools-box-title">
-  <div class="bar"><h2 id="tools-box-title">Which tools do you have?</h2><button class="main" id="tools-done">Done</button></div>
-  <p class="tips">Your designs and instructions use only what you choose here, so leave out anything you don't own.</p>
-  <div class="shelves">
-    <nav id="tools-sections" aria-label="Kinds of tool"></nav>
-    <div id="tools-list" tabindex="-1"></div>
-  </div>
-</dialog>
-
 <dialog id="tool-box" aria-labelledby="tool-box-title">
   <form id="tool-form" method="dialog">
     <h2 id="tool-box-title"></h2>

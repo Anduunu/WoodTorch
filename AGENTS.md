@@ -50,7 +50,9 @@ needs.
 - **Workbench:** a tool like any other. It decides where work is done and how it is
   held: a folding bench grips the wood, and a table needs clamps. People may have several.
   Each step uses the first that suits it, and two of the same height can share the work.
-- **Clamp:** people may have several kinds, and each join uses the first that reaches. A design
+- **Clamp:** people may have several kinds, and each join uses the first that reaches. `count` is how
+  many of a kind they have, and no step may use more at once. With only one, each joint is held and
+  screwed in turn (`takes_turns`), or `missing_tools` asks for another if glue alone holds them. A design
   may need one that they don't have, which `missing_tools` explains. The sizes on each class
   must match its CAD model.
 
@@ -73,14 +75,14 @@ tools. Its tests are in `tests/studio`.
 - The Workshop tab is one place for everything a person has: tools, wood and screws. They are
   saved in `workshop.json`, apart from the design, in this repo's `workshop` folder, which Git
   ignores. A design may be drawn without the right tools, but instructions can't be made.
-- People choose tools from cards in sections, set in `tool_shelf.py`. Put new tools in `JOBS` there, and
+- People choose tools, wood and screws from cards in sections. The tool sections are set in `tool_shelf.py`. Put new tools in `JOBS` there, and
   a new job in `SECTIONS` too. Name tools by what they are, never by a brand.
 - Both tabs use the same live view. The workshop has a room of its own, so actions that change a
   room take `in_workshop`. `arrange` in `workshop.py` decides where things go, and
   `studio.js` works out the same places while something is dragged. Change both together.
 - Every place is saved, so that nothing moves unless the person moves it. Moving things must
   never change the instructions.
-- Wood and screws say how many the person has. 0 means that they can buy it, and it is drawn dotted.
+- Wood, screws and clamps say how many the person has (`have`). For wood and screws, 0 means that they can buy it, and it is drawn dotted.
 - If a design needs something that isn't in the workshop, the page asks with a card. This is worked
   out from the design, so that it doesn't rely on an AI remembering to ask.
 - Wood is stored by its real size. Names such as 1x2 are only labels, because planed wood

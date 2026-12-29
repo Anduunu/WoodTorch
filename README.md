@@ -58,8 +58,10 @@ If you have several kinds of clamp or bench, give them all, and each step uses t
 ```python
 from woodtorch import Clamp, QuickClamp, Toolbox
 
-toolbox = Toolbox(clamp=Clamp(), other_clamps=(QuickClamp(opens=300), QuickClamp(opens=450)))
+toolbox = Toolbox(clamp=Clamp(count=1), other_clamps=(QuickClamp(opens=300, count=4),))
 ```
+
+`count` is how many of a clamp you have, and is 2 unless you say. No step uses more at once.
 
 This advice comes from workshop rules of thumb, not strength calculations.
 
@@ -104,8 +106,10 @@ python -m woodtorch_studio
   tools on the walls, small things on a worktop, benches on the floor and wood against a wall.
 - **Your tools:** choose what you own from pictures, in sections such as clamps and saws, or add your
   own versions with their real sizes. If you have two benches, add both: your instructions will use the
-  second to hold up long boards and wide pieces. Add every kind of clamp too, for joints of different sizes.
-- **Your wood and screws:** say how many you have of each size. Anything you don't have but can buy
+  second to hold up long boards and wide pieces. Add every kind of clamp too, and how many you have.
+  Your instructions never use more at once, so with one clamp they hold and screw one joint at a time.
+- **Your wood and screws:** each size has a card that says how many you have and how many your design uses.
+  Add common sizes from pictures, or type in your own. Anything you don't have but can buy
   is dotted. Your instructions then list what to take from your workshop and what to buy.
 - **Asking first:** if a design needs something that isn't in your workshop, a card beside the sketch
   asks whether to add it. If you say no, your helper changes the design.

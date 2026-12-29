@@ -551,7 +551,7 @@ def test_clamps_of_every_kind_are_used(workspace):
     workspace.do("load_example")
     toolbox = workspace._built.project.toolbox
     assert [clamp.opens for clamp in toolbox.clamps] == [300, 140, 450, 600]
-    assert all(step.clamp is toolbox.clamp for step in workspace._built.project.joins if step.clamp)
+    assert all(clamp in toolbox.clamps for step in workspace._built.project.joins for clamp in step.clamps)
     workspace.do("choose_tool", {"name": "F-clamp"})
     assert workspace._built.project.toolbox.clamp.name == "F-clamp"
     assert "<svg" in workspace.tool_picture(QUICK[1])
@@ -564,6 +564,60 @@ def test_a_clamp_saved_under_its_old_name_is_kept(tmp_path):
     view = Workspace(tmp_path).view()
     (job,) = [job for job in view["jobs"] if job["title"] == "Clamping"]
     assert job["chosen"] == "F-clamp" and [(tool["name"], tool["kind"]) for tool in job["tools"]] == [("F-clamp", "F-clamp")]
+
+
+def clamps(workspace):
+    (job,) = [job for job in workspace.view()["jobs"] if job["title"] == "Clamping"]
+    return {tool["name"]: tool["have"] for tool in job["tools"]}
+
+
+def test_people_say_how_many_clamps_they_have(shelves):
+    assert clamps(shelves) == {"F-clamp": 2} and not shelves.view()["missing"]
+    shelves.do("set_amount", {"name": "F-clamp", "have": 1})
+    (missing,) = shelves.view()["missing"]
+    assert "another F-clamp" in missing["text"]
+    assert '"have": 1' in shelves.do("describe")
+    shelves.do("say_no", {"what": shelves.view()["asks"][-1]["what"]})
+    shelves.do("set_amount", {"name": "F-clamp", "have": 2})  # They found another.
+    assert not shelves.view()["missing"] and not shelves._state["refused"]
+    project = shelves._built.project
+    shelves.do("set_amount", {"name": "F-clamp", "have": 6})
+    assert shelves._built.project is project  # No step uses more than two, so there's nothing to work out again.
+    shelves.do("add_tool", {"kind": QUICK[0], "have": 4})
+    assert clamps(shelves) == {"F-clamp": 6, QUICK[0]: 4}
+
+
+def test_amounts_that_make_no_sense_are_refused(workspace):
+    for have, message in ((0, "take it out of the workshop"), (1.5, "whole number")):
+        with pytest.raises(ValueError, match=message):
+            workspace.do("set_amount", {"name": "F-clamp", "have": have})
+    with pytest.raises(ValueError, match="Only clamps, wood and screws are counted"):
+        workspace.do("set_amount", {"name": "drill", "have": 2})
+    with pytest.raises(ValueError, match="Only clamps are counted"):
+        workspace.do("add_tool", {"kind": "drill", "name": "Old drill", "have": 2})
+    with pytest.raises(ValueError, match="already something called 'F-clamp'"):
+        workspace.do("add_material", {"name": "F-clamp", "length": 900, "width": 90, "thickness": 20})
+    workspace.do("add_material", {"name": "Offcut", "length": 900, "width": 90, "thickness": 20})
+    with pytest.raises(ValueError, match="wood or screws are called 'Offcut'"):
+        workspace.do("add_tool", {"kind": "F-clamp", "name": "Offcut"})
+
+
+def test_a_workshop_saved_before_clamps_were_counted_has_two(tmp_path):
+    Workspace(tmp_path)
+    file = tmp_path / "workshop.json"
+    saved = json.loads(file.read_text(encoding="utf-8"))
+    for tool in saved["tools"]:
+        tool.pop("have", None)
+    file.write_text(json.dumps(saved), encoding="utf-8")
+    assert clamps(Workspace(tmp_path)) == {"F-clamp": 2}
+
+
+def test_common_screws_can_be_added(workspace):
+    common = workspace.view()["common_screws"]
+    for screw in common:
+        workspace.do("add_screws", screw)
+    assert len(workspace.view()["screws"]) == len(common)
+    assert "<svg" in workspace.screw_picture(**common[0])
 
 
 def test_a_design_needs_tools_from_the_workshop(shelves):

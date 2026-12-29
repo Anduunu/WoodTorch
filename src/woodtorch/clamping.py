@@ -18,6 +18,7 @@ from torch import Tensor
 
 from woodtorch.tools import CLAMPS, Clamp
 
+MOST_AT_ONCE = 2  # Two clamps hold any row of joints, one at each end.
 _DRILL_ROOM = 34.0  # The middle of a clamp's arm must be this far from a screw, or the drill hits it.
 _STEP = 6.0  # How closely to look for a place.
 _WAYS = ((0.0, 1.0), (-1.0, 0.0), (1.0, 0.0), (0.0, -1.0))  # Which way a clamp may point, front first.
@@ -60,7 +61,7 @@ def _distance(points: Tensor, way: Tensor, screw: Tensor, clamp: Clamp) -> Tenso
 
 def clamps_needed(joints: int) -> int:
     """Two clamps hold any number of joints in a row, because the wood between them is stiff."""
-    return min(2, joints)
+    return min(MOST_AT_ONCE, joints)
 
 
 def lying(up: Tensor) -> Tensor:

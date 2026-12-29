@@ -74,7 +74,7 @@ class Card:
     tools: tuple[Tool, ...]
     actions: tuple[Action, ...]
     warning: str = ""
-    clamps: int = 1  # How many are needed at once, if any are.
+    clamps: tuple[Clamp, ...] = ()  # Those used at the same time.
 
 
 def mm(value: float) -> str:
@@ -246,9 +246,9 @@ class Guide(ABC):
     def warning(self) -> str:
         return ""
 
-    def clamps(self) -> int:
-        """How many clamps are needed at once, if any are."""
-        return 1
+    def clamps(self) -> tuple[Clamp, ...]:
+        """The clamps used at the same time."""
+        return ()
 
     def card(self) -> Card:
         prepare, perform, repeat = self.prepare(), self.perform(), self.repeat()
@@ -334,9 +334,19 @@ class CutGuide(Guide):
         """For holding the wood on a bench that can't grip it."""
         return self.tools.clamp_for(self.thick + self.bench.top_thickness)
 
+    def clamps(self) -> tuple[Clamp, ...]:
+        return () if self.bench.grips(self.width) else (self.clamp,) * len(self._clamped_at())
+
+    def _clamped_at(self) -> list[float]:
+        """How far along the wood each clamp goes, with no more clamps than there are."""
+        half, x = self.bench.top_length / 2, self._bench_x()
+        edge, inwards = (x - half, 1) if self.rest_is_longer else (x + half, -1)
+        low, high = (self.near, number(self.step.board.length)) if self.rest_is_longer else (0, self.near)
+        places = [edge + inwards * distance for distance in (70, 300)]
+        return [along for along in places if low + 15 < along < high - 15][: self.clamp.count]
+
     def _holding_bench(self) -> list[Item]:
-        bench, half, x = self.bench, self.bench.top_length / 2, self._bench_x()
-        rest_is_longer = self.rest_is_longer
+        bench, x = self.bench, self._bench_x()
         if bench.grips(self.width):
             grip = {
                 "front pegs": vector(0, -self.width / 2, 0),
@@ -346,21 +356,14 @@ class CutGuide(Guide):
         # Without jaws, line the wood up with the front edge and clamp it there.
         items = [tool_item(bench, vector(x, bench.top_width / 2, 0), hide=("front pegs", "back pegs"))]
         clamp, gap = self.clamp, self.thick + bench.top_thickness
-        edge, inwards = (x - half, 1) if rest_is_longer else (x + half, -1)
-        low, high = (self.near, number(self.step.board.length)) if rest_is_longer else (0, self.near)
         turned = axes(vector(0, 1, 0), vector(-1, 0, 0), vector(0, 0, 1))
-        for distance in (70, 300):
-            along = edge + inwards * distance
-            if low + 15 < along < high - 15:
-                items.append(
-                    tool_item(
-                        clamp,
-                        vector(along, min(self.width / 2, 60), -bench.top_thickness),
-                        turned,
-                        slide={"upper jaw": vector(0, 0, gap - clamp.model_gap)},
-                    )
-                )
-        return items
+        return items + [
+            tool_item(
+                clamp, vector(along, min(self.width / 2, 60), -bench.top_thickness), turned,
+                slide={"upper jaw": vector(0, 0, gap - clamp.model_gap)},
+            )
+            for along in self._clamped_at()
+        ]
 
     def _focus(self, *extra: Tensor, tight: bool = False) -> list[Tensor]:
         low = min(self.near, self.end_far) - 90 if tight else 0.0
@@ -557,7 +560,7 @@ class Setup:
     parts: dict[str, PlacedBoard]
     new: tuple[str, ...]
     places: tuple[tuple[Workbench, float, float], ...]  # Each bench and its middle. Empty if on the floor.
-    clamp: Clamp | None  # What holds the joints while the glue is wet, if there is any.
+    held_by: tuple[Clamp, ...]  # What holds the joints while the glue is wet, if there is any.
     furniture: tuple[Item, ...] = field(default=())
 
     @property
@@ -615,8 +618,8 @@ class Setup:
         return tops
 
     @cached_property
-    def _clamping(self) -> tuple[list[ClampSpot], bool]:
-        """Where to put the clamps, and whether the joints must hang over the edge of the bench."""
+    def _clamping(self) -> tuple[list[tuple[Connection, ClampSpot]], bool]:
+        """Which joints to clamp and where, and whether they must hang over the edge of the bench."""
         if not any(joint.kind == "glue" for c in self.connections for joint in c.joints):
             return [], False  # Only wet glue slides about.
         wood_in_the_way = [Solid.around(self.corners(name)) for name in self.parts]
@@ -625,29 +628,54 @@ class Setup:
             half = vector(bench.top_length / 2, bench.top_width / 2, 0)
             corners = torch.stack([vector(x, y, 0) + half * vector(*sign, 0) for sign in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
             benches.append(replace(Solid.around(corners), low=-bench.top_thickness))
-        def find(benches: Sequence[Solid]) -> list[ClampSpot]:
-            found = (
-                find_spot(
-                    self.overlap(c), self.corners(c.a)[:, 2].max().item(), self.corners(c.b)[:, 2].min().item(),
-                    wood_in_the_way, benches, [point for joint, point in self.screw_tops() if joint in c.joints],
-                    clamp=self.clamp,
-                )
-                for c in self.connections
-            )
-            return [spot for spot in found if spot is not None]
 
-        spots = find(benches)
-        hangs = len(spots) < clamps_needed(len(self.connections))
-        if hangs:
-            spots = find(())
-        if len(spots) > 2:  # The outer two hold the rest.
-            pairs = [(a, b) for i, a in enumerate(spots) for b in spots[i + 1 :]]
-            spots = list(max(pairs, key=lambda pair: (pair[0].point - pair[1].point).norm().item()))
-        return spots, hangs
+        def reached(clamp: Clamp, benches: Sequence[Solid]) -> list[tuple[Connection, ClampSpot]]:
+            found = []
+            for c in self.connections:
+                screws = [point for joint, point in self.screw_tops() if joint in c.joints]
+                spot = find_spot(
+                    self.overlap(c), self.corners(c.a)[:, 2].max().item(), self.corners(c.b)[:, 2].min().item(),
+                    wood_in_the_way, benches, screws, clamp=clamp,
+                )
+                # Before a clamp can move on, a screw must hold the joint.
+                if spot is not None and (not self.takes_turns or any(spot.clear_of(point) for point in screws)):
+                    found.append((c, spot))
+            return found
+
+        def find(benches: Sequence[Solid]) -> list[tuple[Connection, ClampSpot]]:
+            first = reached(self.held_by[0], benches)
+            second = first if self.held_by[-1] is self.held_by[0] else reached(self.held_by[-1], benches)
+            if clamps_needed(len(self.connections)) == 1:
+                return first[:1]
+            # The outer two hold the rest.
+            pairs = [(a, b) for a in first for b in second if a[0] is not b[0]]
+            return list(max(pairs, key=lambda pair: (pair[0][1].point - pair[1][1].point).norm().item(), default=()))
+
+        clamped = find(benches)
+        return (clamped, False) if clamped or not benches else (find(()), True)
+
+    @property
+    def takes_turns(self) -> bool:
+        """Whether there is only one clamp for two joints, so that it holds each of them in turn."""
+        return bool(self.held_by) and len(self.held_by) < clamps_needed(len(self.connections))
+
+    @cached_property
+    def turns(self) -> list[list[tuple[Connection, ClampSpot]]]:
+        """The joints clamped at the same time, each with where its clamp goes."""
+        clamped = self._clamping[0]
+        if not self.takes_turns:
+            return [clamped]
+
+        def hidden(one: tuple[Connection, ClampSpot]) -> bool:
+            points = [point for joint, point in self.screw_tops() if joint in one[0].joints and one[1].clear_of(point)]
+            return not any(self.in_view(point) for point in points)
+
+        return [[one] for one in sorted(clamped, key=hidden)]  # Start with one that is easy to see.
 
     @property
     def clamp_spots(self) -> list[ClampSpot]:
-        return self._clamping[0]
+        """Where the clamps go first."""
+        return [spot for _, spot in self.turns[0]]
 
     @property
     def hangs_off_bench(self) -> bool:
@@ -660,18 +688,25 @@ class Setup:
         Empty if a joint has none, so the glue must set and the clamps come off before drilling.
         """
         tops = self.screw_tops()
+        if self.takes_turns:
+            return self.screws_in_turn(0)
         free = [i for i, (_, point) in enumerate(tops) if all(spot.clear_of(point) for spot in self.clamp_spots)]
         held = all(any(tops[i][0] in c.joints for i in free) for c in self.connections if c.screws)
         return free if held else []
 
-    def clamps(self) -> list[Item]:
+    def screws_in_turn(self, turn: int) -> list[int]:
+        """Which screws hold one joint, so that its clamp can move to the next."""
+        ((connection, spot),) = self.turns[turn]
+        return [i for i, (joint, point) in enumerate(self.screw_tops()) if joint in connection.joints and spot.clear_of(point)]
+
+    def clamps(self, turn: int = 0) -> list[Item]:
         return [
             tool_item(
                 spot.clamp, spot.point,
                 axes(spot.inwards, torch.linalg.cross(vector(0, 0, 1), spot.inwards), vector(0, 0, 1)),
                 slide={"upper jaw": vector(0, 0, spot.gap - spot.clamp.model_gap)},
             )
-            for spot in self.clamp_spots
+            for _, spot in self.turns[turn]
         ]
 
     def in_view(self, point: Tensor) -> bool:
@@ -785,6 +820,8 @@ class GlueMethod(Method):
         setup, spots = self.setup, self.setup.clamp_spots
         joints = len(setup.connections)
         what = {1: "the joint", 2: "both joints"}.get(joints, "the two outer joints")
+        if setup.takes_turns:
+            what = "one joint" if joints == 2 else "one of the outer joints"
         if all(spot.on_bench for spot in spots):
             what += " to the bench"
         it = "it" if len(spots) == 1 else "them"
@@ -805,7 +842,7 @@ class GlueMethod(Method):
         around = [area + vector(x, y, 0) for area in areas for x in (-90, 90) for y in (-90, 90)]
         return Action(
             "Clamp", caption, Scene([*items, *clamps], (), [*around, *(item.mesh.points for item in clamps)]),
-            (setup.clamp,),
+            tuple(dict.fromkeys(spot.clamp for spot in spots)),
         )
 
     def check(self) -> str:
@@ -832,6 +869,12 @@ def _wavy_line(area: Tensor) -> list[Tensor]:
         flat = (at, across) if along == 0 else (across, at)
         points.append(vector(*flat, middle[2].item()))
     return points
+
+
+def _marks(which: Sequence[int]) -> str:
+    """Such as "marks 1, 2 and 4", for the first, second and fourth."""
+    *most, last = (str(i + 1) for i in which)
+    return f"marks {', '.join(most)} and {last}" if most else f"mark {last}"
 
 
 class ScrewMethod(Method):
@@ -948,8 +991,9 @@ class ScrewMethod(Method):
                 else f", and drill and screw the other {len(rest)} marks."
             )
         if rest:
-            numbers = " and ".join(filter(None, (", ".join(str(i + 1) for i in self.first[:-1]), str(self.first[-1] + 1))))
-            them = f"mark{'s' if many else ''} {numbers}, clear of the clamp{'s' if len(clamps) > 1 else ''}"
+            them = f"{_marks(self.first)}, clear of the clamp{'s' if len(clamps) > 1 else ''}"
+        if setup.takes_turns:
+            off = ""  # It moves to the next joint instead.
         return [
             Action(
                 "Drill",
@@ -965,7 +1009,25 @@ class ScrewMethod(Method):
                 Scene([*setup.items(), *clamps, *holes, screw, driver], [Turn(handle, 34), *waiting], self._close_up(driver)),
                 (tools.screwdriver,),
             ),
+            *([self._move_clamp()] if setup.takes_turns else []),
         ]
+
+    def _move_clamp(self) -> Action:
+        """With only one clamp, hold the second joint once a screw holds the first."""
+        setup = self.setup
+        now, clamps = setup.screws_in_turn(1), setup.clamps(1)
+        rest = len(self.tops) - len(self.first) - len(now)
+        caption = (
+            f"Move the clamp to the other {'joint' if len(setup.connections) == 2 else 'outer joint'}. Drill and screw "
+            f"{_marks(now)} in the same way. Then take the clamp off"
+        )
+        caption += f", and drill and screw the other {'mark' if rest == 1 else f'{rest} marks'}." if rest else "."
+        around = [self.tops[i][1] + vector(x, y, 0) for i in now for x in (-110, 110) for y in (-90, 90)]
+        return Action(
+            "Move", caption,
+            Scene([*setup.items(), *clamps], [Mark(self.tops[i][1], str(i + 1)) for i in now],
+                  [*around, *(item.mesh.points for item in clamps)]),
+        )
 
     def check(self) -> str:
         return "Every screw head is level with the wood."
@@ -1031,7 +1093,7 @@ class JoinGuide(Guide):
             tool_item(bench, vector(x, y, 0), hide=("front pegs", "back pegs")) for bench, x, y in places
         )
         new = tuple(n for n in parts if shop.joined_to(n, also=done) == {n} and n in names)
-        return Setup(shop, connections, pose, parts, new, tuple(places), self.step.clamp, furniture)
+        return Setup(shop, connections, pose, parts, new, tuple(places), self.step.clamps, furniture)
 
     def _choose_benches(
         self, parts: dict[str, PlacedBoard], pose: Pose, size: tuple[float, float, float]
@@ -1120,8 +1182,8 @@ class JoinGuide(Guide):
         count = sum(len(row) for row in self.rows)
         return "" if count == 1 else f"x{count}{', mirrored' if len(self.rows) > 1 else ''}"
 
-    def clamps(self) -> int:
-        return max(1, len(self.first.clamp_spots))
+    def clamps(self) -> tuple[Clamp, ...]:
+        return tuple(spot.clamp for spot in self.first.clamp_spots)
 
     def place(self) -> str:
         setup = self.first

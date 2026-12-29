@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import re
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from html import escape
 from pathlib import Path
@@ -19,7 +19,7 @@ from woodtorch.mesh import vector
 from woodtorch.needs import Supplies, screws_needed
 from woodtorch.project import CutStep, Project
 from woodtorch.render import WHITE, Item, Scene
-from woodtorch.tools import Clamp, Tool
+from woodtorch.tools import Tool
 
 _STYLE = Path(__file__).with_name("booklet.css")
 _FONTS = {400: "comic-mono.woff", 700: "comic-mono-bold.woff"}
@@ -140,13 +140,10 @@ def _tool_icon(pictures: _Pictures, tool: Tool) -> str:
     return pictures.icon(f"tool {tool.name} {tool.label}", tool_item(tool, vector(0, 0, 0)))
 
 
-def _how_many(tool: Tool, clamps: int) -> str:
-    return f"<b>{clamps}&times;</b> " if isinstance(tool, Clamp) and clamps > 1 else ""
-
-
-def _most_clamps(tool: Tool, cards: Sequence[tuple[str, Card]]) -> int:
-    """How many of this clamp are used at once, in the step that needs the most."""
-    return max((card.clamps for _, card in cards if tool in card.tools), default=1)
+def _how_many(tool: Tool, cards: Iterable[Card]) -> str:
+    """How many of a clamp are used at once, in the step that needs the most."""
+    most = max((card.clamps.count(tool) for card in cards), default=0)
+    return f"<b>{most}&times;</b> " if most > 1 else ""
 
 
 def _tool_tiles(pictures: _Pictures, title: str, tools: list[Tool], cards: Sequence[tuple[str, Card]]) -> str:
@@ -154,7 +151,7 @@ def _tool_tiles(pictures: _Pictures, title: str, tools: list[Tool], cards: Seque
     if not tools:
         return ""
     tiles = "".join(
-        f'<div class="tile">{_tool_icon(pictures, tool)}{_how_many(tool, _most_clamps(tool, cards))}<b>{escape(tool.name)}</b>'
+        f'<div class="tile">{_tool_icon(pictures, tool)}{_how_many(tool, (card for _, card in cards))}<b>{escape(tool.name)}</b>'
         + (f"<p><i>{escape(tool.label)}</i></p>" if tool.label else "")
         + f"<p>{escape(tool.use)}</p>"
         + (f'<p class="safe">{escape(tool.safety)}</p>' if tool.safety else "")
@@ -172,7 +169,7 @@ def _need(pictures: _Pictures, need: Need) -> str:
 def _step(pictures: _Pictures, count: int, total: int, card: Card, ending: str = "") -> str:
     badge = f'<span class="badge">{escape(card.badge.replace("x", chr(215), 1))}</span>' if card.badge else ""
     get = "".join(_need(pictures, need) for need in card.needs) + "".join(
-        f'<div class="need tool">{_tool_icon(pictures, tool)}{_how_many(tool, card.clamps)}{escape(tool.name)}</div>'
+        f'<div class="need tool">{_tool_icon(pictures, tool)}{_how_many(tool, [card])}{escape(tool.name)}</div>'
         for tool in card.tools
         if not tool.everyday  # Listed once, at the front.
     )

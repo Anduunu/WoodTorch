@@ -61,7 +61,7 @@ def test_everything_is_fetched_once(cards):
 
 
 def test_both_ends_are_clamped_at_once(cards):
-    assert [card.clamps for card in cards] == [1, 1, 1, 1, 2]
+    assert [len(card.clamps) for card in cards] == [0, 0, 1, 0, 2]
     clamp = next(action for action in cards[4].actions if action.name == "Clamp")
     assert clamp.caption.startswith("Clamp both joints, so that nothing can slide.")
 

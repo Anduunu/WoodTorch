@@ -30,6 +30,7 @@ JOBS: dict[str, tuple[str, tuple[t.Tool, ...]]] = {
 KINDS = {tool.name: tool for _, tools in JOBS.values() for tool in tools}
 JOB_OF = {tool.name: job for job, (_, tools) in JOBS.items() for tool in tools}
 USES_ALL = ("bench", "clamp")  # Each step uses the first of these that suits it.
+COUNTED = ("clamp",)  # Tools for these say how many the person ``have``, because a step can use several.
 _KERF = {"kerf": "Width of the cut it makes"}
 _RENAMED = {"clamp": "F-clamp"}  # Kinds that older versions called something else.
 
@@ -37,8 +38,8 @@ _RENAMED = {"clamp": "F-clamp"}  # Kinds that older versions called something el
 SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("Benches", "Somewhere to work. Your instructions use the first one that suits each step, or two together.", ("bench",)),
     ("Saws", "For cutting boards to length.", ("saw",)),
-    ("Clamps", "They stop glued pieces from sliding, and hold wood still on a table. Some joints need two at once. "
-               "Your instructions use the first kind that fits each joint.", ("clamp",)),
+    ("Clamps", "They stop glued pieces from sliding, and hold wood still on a table. Say how many you "
+               "have, because your instructions never use more at once. They use the first kind that fits each joint.", ("clamp",)),
     ("Measuring and marking", "Every cut and screw follows a pencil mark.", ("tape", "pencil", "square", "ruler")),
     ("Drilling and screwing", "Every screw needs a small hole first, so that the wood doesn't split.", ("drill", "screwdriver")),
     ("Gluing", "Glue is strongest between long, flat faces.", ("glue",)),
@@ -55,19 +56,24 @@ def usual_sizes(kind: str) -> dict[str, float]:
     return {name: getattr(KINDS[kind], name) for name in KINDS[kind].sizes}
 
 
+def is_counted(kind: str) -> bool:
+    return JOB_OF[kind] in COUNTED
+
+
 def standard_tool(kind: str) -> dict:
-    return {"name": kind, "kind": kind, "sizes": {}, "model": None}
+    return {"name": kind, "kind": kind, "sizes": {}, "model": None, **({"have": 1} if is_counted(kind) else {})}
 
 
 def new_workshop() -> dict:
-    """What people start with: enough for any design, without extra kinds of clamp."""
+    """What people start with: enough for any design, with two of the same clamp."""
+    tools = [standard_tool(kind) for kind, tool in KINDS.items() if not isinstance(tool, t.QuickClamp)]
     return {
-        "tools": [standard_tool(kind) for kind, tool in KINDS.items() if not isinstance(tool, t.QuickClamp)],
+        "tools": [{**entry, "have": 2} if "have" in entry else entry for entry in tools],
         "chosen": {job: tools[0].name for job, (_, tools) in JOBS.items()},
     }
 
 
-def update_names(saved: Mapping) -> None:
+def bring_up_to_date(saved: Mapping) -> None:
     """Bring tools saved by an older version up to date."""
     names = {entry["name"] for entry in saved["tools"]}
     for old, new in _RENAMED.items():
@@ -79,6 +85,9 @@ def update_names(saved: Mapping) -> None:
                     for job, name in saved["chosen"].items():
                         if name == old:
                             saved["chosen"][job] = new
+    for entry in saved["tools"]:
+        if is_counted(entry["kind"]):
+            entry.setdefault("have", 2)  # Instructions used to assume this.
 
 
 def takes_over(entry: Mapping, current: Mapping | None) -> bool:
@@ -94,7 +103,8 @@ def make_tool(entry: Mapping, models: Path) -> t.Tool:
     """Make a tool from its saved description. Standard tools are named after their type."""
     label = entry["name"] if entry["name"] != entry["kind"] else ""
     cad = models / f"{entry['model']}.step" if entry["model"] else None
-    return type(KINDS[entry["kind"]])(cad=cad, label=label, **{**usual_sizes(entry["kind"]), **entry["sizes"]})
+    count = {"count": entry["have"]} if "have" in entry else {}
+    return type(KINDS[entry["kind"]])(cad=cad, label=label, **count, **{**usual_sizes(entry["kind"]), **entry["sizes"]})
 
 
 def make_toolbox(chosen: Mapping[str, t.Tool], others: Mapping[str, Sequence[t.Tool]]) -> t.Toolbox:

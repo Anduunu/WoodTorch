@@ -135,6 +135,9 @@ class Clamp(Tool):
 
     ``clamping.py`` uses the sizes here to find where a clamp fits. Those along x are measured
     from the middle of the pads, and must match the model.
+
+    ``count`` is how many you have. Two are enough for any step, and with only one, some
+    joints are clamped in turn.
     """
 
     name = "F-clamp"
@@ -145,6 +148,12 @@ class Clamp(Tool):
     pad = 13.0  # The radius of a pad.
     reach, bar_back, back = 86.0, 108.0, 108.0  # The front and back of the bar, and the back of everything.
     lower_jaw, upper_jaw, handle = 30.0, 48.0, 155.0  # How far each sticks out from the wood.
+
+    def __init__(self, *, count: int = 2, cad: str | Path | None = None, label: str = "", **sizes: float) -> None:
+        super().__init__(cad=cad, label=label, **sizes)
+        if count != int(count) or count < 1:
+            raise ValueError("The number of clamps must be a whole number, and at least 1")
+        self.count = int(count)
 
     @property
     def bar_length(self) -> float:
@@ -164,8 +173,8 @@ class QuickClamp(Clamp):
     lower_jaw, upper_jaw, handle = 38.0, 78.0, 78.0
     sizes = {"opens": "Widest opening"}
 
-    def __init__(self, *, cad: str | Path | None = None, label: str = "", **sizes: float) -> None:
-        super().__init__(cad=cad, label=label, **sizes)
+    def __init__(self, *, count: int = 2, cad: str | Path | None = None, label: str = "", **sizes: float) -> None:
+        super().__init__(count=count, cad=cad, label=label, **sizes)
         self.name = f"{self.opens:g} mm quick-release clamp"  # They are sold by this size.
 
     @property
