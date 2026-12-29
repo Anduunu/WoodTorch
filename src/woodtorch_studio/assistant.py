@@ -30,6 +30,12 @@ class Assistant(ABC):
         plain-English message if something goes wrong.
         """
 
+    def get_ready(self, mcp_url: str) -> None:
+        """Do anything slow that comes before an answer, because a message may be on its way.
+
+        This must return at once, and must not use any of the person's AI usage.
+        """
+
     @abstractmethod
     def forget(self) -> None:
         """Start a new conversation."""

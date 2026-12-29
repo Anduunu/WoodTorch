@@ -3,6 +3,31 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## Someone can use only what they have (2026-12-29)
+
+- **Decision:** a tick box, which AIs can also set, refuses an AI's design if it needs wood or screws that the
+  person doesn't have, or more than they have. Cards about missing wood wait while there are sketches.
+- **Why:** someone asked for this in the chat, but the page kept asking about wood for the old design.
+  Nothing but the AI's memory made it keep its promise.
+- **Left out:** refusing sizes that the person changes by hand. They only get advice.
+
+## The Studio stands things on other things (2026-12-29)
+
+- **Decision:** `on` takes the name of a shape, and the Studio puts the sketch or design in the middle
+  of its top. Sketching also says which part of the room the sketch fills.
+- **Why:** an AI put a small stand 34 cm in front of the table it was for, then said that it was centred.
+- **Left out:** standing things anywhere but the middle, which can still be done with numbers.
+
+## Designing is quicker (2026-12-29)
+
+- **Decision:** boards remember their corners and faces, unless gradients are needed. A refused plan is
+  kept as a draft that `edit_design` can fix, and all of its problems are reported at once. Claude Code
+  is started before it is needed, and PyTorch is warmed up once the page is open.
+- **Why:** in one test, a bookcase took 36 seconds from choosing its sketch to seeing the design, 12 of
+  them in the Studio. It now takes 21, with less than 1 in the Studio. The rest is the AI.
+- **Left out, because tests showed no gain:** Haiku or Opus for designs, turning off the AI's thinking,
+  fewer PyTorch threads, and letting the Studio choose where screws go.
+
 ## Clamps are counted, and steps use no more than there are (2026-12-29)
 
 - **Decision:** each kind of clamp has a `count`. Two joints glued together use two alike, or one each of

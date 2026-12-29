@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from woodtorch import TenonSaw, build_project, evaluate
-from woodtorch.plan import edit_plan
+from woodtorch.plan import can_edit, edit_plan
 
 
 def simple(**changes):
@@ -116,3 +116,21 @@ def test_edits_that_make_no_sense(which, message):
         edit_plan(simple(cuts=[cut, cut]), remove=[{"list": "cuts", "which": which}])
     with pytest.raises(ValueError, match="no size called 'lid'"):
         edit_plan(simple(), sizes={"lid": None})
+
+
+def test_everything_wrong_with_a_list_is_reported_at_once():
+    side = {"name": "side", "piece": "side", "position": [0, 0, 0]}
+    with pytest.raises(ValueError) as error:
+        build_project(simple(parts=[side, {**side, "piece": "top"}, {**side, "name": "other", "position": [0, 0]}]))
+    assert "Part 2 (side): No cut makes a piece called 'top'.\nPart 3 (other): A position needs" in str(error.value)
+    with pytest.raises(ValueError, match="2 more problems") as error:
+        build_project(simple(parts=[{**side, "piece": "top"}] * 10))
+    assert "Part 8" in str(error.value) and "Part 9" not in str(error.value)
+
+
+@pytest.mark.parametrize("plan, tidy", [
+    (simple(), True), (simple(joins=[{"a": "side", "b": ["x", "y"]}]), True), (simple(joins=[{"a": "side"}]), False),
+    (simple(sizes=[1]), False), (simple(parts=["side"]), False), (simple(cuts=[{"piece": 5}]), False), ([], False),
+])
+def test_which_broken_plans_can_be_edited(plan, tidy):
+    assert can_edit(plan) == tidy

@@ -130,3 +130,37 @@ def test_moving_a_board():
         return PlacedBoard(make_board(), (x, 0.0, 0.0)).moved((step, 0.0, step)).corners
 
     assert torch.autograd.gradcheck(corners, tuple(f64(v).requires_grad_() for v in (1.0, 9.0)))
+
+
+def test_corners_and_faces_are_worked_out_once():
+    part = PlacedBoard(Board(300, 90, 20, "pine"), (1, 2, 3))
+    assert part.corners is part.corners
+    assert part.faces["top"].normal is part.faces["top"].normal
+    part.faces.clear()  # This is only a copy.
+    assert len(part.faces) == 6
+
+
+def test_remembering_never_loses_gradients():
+    length = torch.tensor(300.0, dtype=torch.float64, requires_grad=True)
+    part = PlacedBoard(Board(length, 90, 20, "pine"))
+    with torch.no_grad():
+        part.corners, part.faces["end"].normal
+    for _ in range(2):  # Each has a graph of its own, so going backwards twice is fine.
+        length.grad = None
+        (part.corners[1, 0] + part.faces["end"].corners[0, 0]).backward()
+        assert length.grad == 2
+    # Asking for gradients later works too.
+    width = torch.tensor(90.0, dtype=torch.float64)
+    part = PlacedBoard(Board(300, width, 20, "pine"))
+    assert not part.corners.requires_grad
+    width.requires_grad_()
+    assert part.corners.requires_grad and part.faces["far_edge"].corners.requires_grad
+
+
+def test_remembering_in_inference_mode():
+    part = PlacedBoard(Board(300, 90, 20, "pine"))
+    with torch.inference_mode():
+        part.corners
+    move = torch.zeros(3, dtype=torch.float64, requires_grad=True)
+    ((part.corners + move) ** 2).sum().backward()
+    assert move.grad is not None

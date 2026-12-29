@@ -24,6 +24,7 @@
   <div class="row">
     <button id="undo" title="Undo the last change">Undo</button>
     <button id="redo" title="Put back what you undid">Redo</button>
+    <button id="start-again" data-tab="design" title="Take away the design and any sketches. Your room and workshop stay, and Undo brings it back.">Remove design</button>
     <button id="booklet" class="main">Make instructions</button>
   </div>
 </header>
@@ -83,6 +84,7 @@
     <div id="asks" aria-live="polite" hidden></div>
     <form id="ask">
       <p id="about" class="about" hidden></p>
+      <label class="about"><input id="only-theirs" type="checkbox"> Only use wood and screws I have</label>
       <textarea id="words" rows="3" maxlength="4000" aria-label="Message to your helper" placeholder="What would you like to make?"></textarea>
       <button class="main">Send</button>
     </form>

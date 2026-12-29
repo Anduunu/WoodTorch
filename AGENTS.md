@@ -84,7 +84,8 @@ tools. Its tests are in `tests/studio`.
   never change the instructions.
 - Wood, screws and clamps say how many the person has (`have`). For wood and screws, 0 means that they can buy it, and it is drawn dotted.
 - If a design needs something that isn't in the workshop, the page asks with a card. This is worked
-  out from the design, so that it doesn't rely on an AI remembering to ask.
+  out from the design, so that it doesn't rely on an AI remembering to ask. It waits while there are sketches,
+  because one may replace the design. With `only_theirs`, AIs can't save a design that needs more than the person has.
 - Wood is stored by its real size. Names such as 1x2 are only labels, because planed wood
   is smaller. Never work out a size from a name without letting the person correct it.
 - The chat uses an `Assistant`, which works through MCP. `ClaudeCode` runs the person's own
@@ -94,10 +95,13 @@ tools. Its tests are in `tests/studio`.
   first. `read_guide` gives the rest.
 - `guide.md` teaches AIs how to design. Update it with `plan.py`.
 - Waiting for the AI is the slowest part, so keep what it must read and write short. `edit_design`
-  changes part of a design.
+  changes part of a design. A plan that is refused is kept as a draft, so that `edit_design` can
+  fix it, and everything wrong with one of its lists is reported at once.
+- `ClaudeCode` starts the next helper before it is needed. Only a message may use the person's AI usage.
 - AIs must sketch (`sketch_idea`) before making or changing a design, and the person must
   choose the sketch. Actions marked `from_sketch` enforce this through `do_for_ai`.
-- Work out positions in code, not in the AI. For example, `inside` puts things in an alcove.
+- Work out positions in code, not in the AI. For example, `inside` puts things in an alcove, and
+  `on` puts them in the middle of a table.
 - `server.py` and `mcp.py` must not import `woodtorch` when they load. PyTorch is slow, and
   the page opens first to say so.
 - `page/ideas.js` draws the rough sketches. They must look rough, never like a finished design.
@@ -177,6 +181,8 @@ them from the start.
 - Support batches: every operation must broadcast over leading dimensions. This
   lets a future package pass in samples from probability distributions, such as
   an uncertain kerf.
+- Mark properties that are slow to work out as `remembered`, which does it once for each object. It
+  works them out afresh when gradients are needed, so list every tensor that they depend on.
 - Don't use Python `if` on tensor values in geometry calculations. Validation
   may, but must handle whole batches.
 
