@@ -41,7 +41,7 @@ needs.
 - **Connection:** joins boards. Start with screws and wood glue only. Suitability
   depends on the grain of the surfaces being joined: glue is strong between
   long-grain surfaces and weak on end grain. Everything glued must be clamped until a screw
-  or dry glue holds it, so `join` refuses glue where a clamp can't reach (`clamping.py`).
+  or dry glue holds it, so `join` refuses glue where no clamp can reach (`clamping.py`).
 
 - **Project:** the list of cuts and joins. `build_order` moves each cut to just
   before its piece is needed. Matching pieces are one cut, so they are all cut together.
@@ -50,6 +50,9 @@ needs.
 - **Workbench:** a tool like any other. It decides where work is done and how it is
   held: a folding bench grips the wood, and a table needs clamps. People may have several.
   Each step uses the first that suits it, and two of the same height can share the work.
+- **Clamp:** people may have several kinds, and each join uses the first that reaches. A design
+  may need one that they don't have, which `missing_tools` explains. The sizes on each class
+  must match its CAD model.
 
 - **Room:** one corner of a room, with thick walls that a `Space`, such as an alcove, can
   be cut into. `Box`, `Cylinder` and `Slope` are things in the way.
@@ -70,6 +73,8 @@ tools. Its tests are in `tests/studio`.
 - The Workshop tab is one place for everything a person has: tools, wood and screws. They are
   saved in `workshop.json`, apart from the design, in this repo's `workshop` folder, which Git
   ignores. A design may be drawn without the right tools, but instructions can't be made.
+- People choose tools from cards in sections, set in `tool_shelf.py`. Put new tools in `JOBS` there, and
+  a new job in `SECTIONS` too. Name tools by what they are, never by a brand.
 - Both tabs use the same live view. The workshop has a room of its own, so actions that change a
   room take `in_workshop`. `arrange` in `workshop.py` decides where things go, and
   `studio.js` works out the same places while something is dragged. Change both together.
@@ -116,7 +121,8 @@ few words, one small action at a time.
   one and set `cad`.
 - Tools that are always to hand, such as a tape measure, set `everyday = True`. The
   booklet lists them once at the front, not on every step.
-- Models are built by `scripts/make_tool_models.py`. It also saves the triangles
+- Models are built by `scripts/make_tool_models.py`. Name the ones you changed, because
+  different versions of the CAD library save the same model differently. It also saves the triangles
   used for drawing, so that users don't need the CAD library.
 - Keep booklets short. The loops in a project (`times=`, `repeated` and `mirrored`) are what
   shorten them: a loop is one step, explained once, with a "Repeat" picture. Don't make the

@@ -105,7 +105,7 @@ def test_big_work_goes_on_the_floor(cards):
 def test_a_table_needs_clamps():
     cards = [card for _, card in make_cards(build(bench=Table()))]
     assert cards[0].place == "On the sturdy table"
-    assert "clamp" in [tool.name for tool in cards[0].tools]
+    assert "F-clamp" in [tool.name for tool in cards[0].tools]
 
 
 def test_the_front_of_the_booklet(shelves):

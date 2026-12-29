@@ -9,13 +9,13 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from torch import Tensor
 
 from woodtorch.board import cot_degrees
 from woodtorch.project import CutStep, Project
-from woodtorch.tools import Toolbox
+from woodtorch.tools import CLAMPS, Toolbox
 
 WIDEST_SQUARE_LINE = 220.0  # A try square's blade doesn't reach across anything wider.
 
@@ -30,8 +30,9 @@ class Missing:
     instead: str
 
     def __str__(self) -> str:
-        some = "some" if self.job == "glue" else "a"
-        return f"This needs {some} {' or '.join(self.tools)}, {self.why}. {self.instead}"
+        some = "some" if self.job == "glue" else "an" if self.tools[0].startswith("F-") else "a"
+        names = " or ".join(filter(None, (", ".join(self.tools[:-1]), self.tools[-1])))
+        return f"This needs {some} {names}, {self.why}. {self.instead}"
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,7 @@ _MISSING = {one.job: one for one in (
         f"Otherwise, use a try square, with only square cuts in boards up to {WIDEST_SQUARE_LINE:.0f} mm wide.",
     ),
     Missing(
-        "clamp", ("clamp",), "to hold the wood still while you saw it, or while glue sets",
+        "clamp", tuple(clamp.name for clamp in CLAMPS), "to hold the wood still while you saw it, or while glue sets",
         "Otherwise, join the pieces with screws alone, and saw on a folding workbench, using boards "
         "narrow enough for it to grip.",
     ),
@@ -129,7 +130,19 @@ def missing_tools(project: Project, owned: Collection[str] | None = None) -> lis
     if owned is None:
         owned = {"saw", *(job for job, tool in vars(project.toolbox).items() if tool is not None)}
         owned |= {"bench"} if project.toolbox.benches else set()
+        owned |= {"clamp"} if project.toolbox.clamps else set()
     lacking = tools_needed(project) - set(owned)
     if "ruler" in lacking:
         lacking.discard("square")  # A ruler would do both.
-    return [missing for job, missing in _MISSING.items() if job in lacking]
+    found = {job: missing for job, missing in _MISSING.items() if job in lacking}
+    # Some joints are too thick for some clamps. The project has already found the smallest that will do.
+    smallest = max((CLAMPS.index(join.clamp) for join in project.joins if join.clamp in CLAMPS), default=0)
+    if smallest:
+        big_enough = replace(_MISSING["clamp"], tools=tuple(clamp.name for clamp in CLAMPS[smallest:]))
+        if "clamp" not in found:
+            big_enough = replace(
+                big_enough, why="because no clamp that you have can reach around all the joints",
+                instead="Otherwise, join the thickest pieces with screws alone.",
+            )
+        found["clamp"] = big_enough
+    return [found[job] for job in _MISSING if job in found]

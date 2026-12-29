@@ -5,17 +5,17 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import groupby
 
 import torch
 
 from woodtorch._tensors import Number, require
 from woodtorch.board import Board
-from woodtorch.clamping import BAR, WIDEST, Solid, clamps_needed, find_spot, lying, shared_area
+from woodtorch.clamping import Solid, clamps_needed, find_spot, lying, shared_area
 from woodtorch.connections import Advice, Glue, Joint, Screw, combine_glue_and_screws
 from woodtorch.placement import PlacedBoard, contacts
-from woodtorch.tools import TenonSaw, Toolbox
+from woodtorch.tools import CLAMPS, Clamp, TenonSaw, Toolbox
 
 Point = Sequence[Number]
 
@@ -135,7 +135,7 @@ class JoinStep:
     """Join a part to one or more others at once.
 
     ``rounds`` has one entry, or one for each copy in a repeated block. Each has one
-    group of connections, or two in a mirrored block.
+    group of connections, or two in a mirrored block. ``clamp`` can hold every glued joint.
     """
 
     rounds: tuple[tuple[tuple[Connection, ...], ...], ...]
@@ -143,6 +143,7 @@ class JoinStep:
     repeat: Repeat | None
     note: str
     section: str
+    clamp: Clamp | None = None
 
     @property
     def connections(self) -> tuple[Connection, ...]:
@@ -406,7 +407,7 @@ class Project:
             rounds.append(tuple(sides))
         step = JoinStep(tuple(rounds), mirror, repeat, note, self._section)
         if glue is not None:
-            self._check_clamps_can_reach(step)
+            step = replace(step, clamp=self._clamp_that_reaches(step))
         self.steps.append(step)
 
     def _connect_all(self, tops, unders, glue, screw, points) -> tuple[Connection, ...]:
@@ -442,8 +443,32 @@ class Project:
                     "hold them, by giving a list"
                 )
 
-    def _check_clamps_can_reach(self, step: JoinStep) -> None:
-        """Everything held by glue must be clamped until it sets."""
+    def _clamp_that_reaches(self, step: JoinStep) -> Clamp:
+        """Everything held by glue must be clamped until it sets, so find a clamp that can do it.
+
+        If none in the toolbox can, this is one to get, and ``missing_tools`` says so.
+        """
+        layouts = list(self._clamping_layouts(step))
+        clamps, missed = (*self.toolbox.clamps, *CLAMPS), None
+        for clamp in clamps:
+            missed = next((c for c in (self._out_of_reach(clamp, *layout) for layout in layouts) if c), None)
+            if missed is None:
+                return clamp
+        reach, opens = max(c.reach for c in clamps), max(c.opens for c in clamps)
+        raise ValueError(
+            f"A clamp can't reach the glued joint between {missed.a!r} and {missed.b!r}. Glue is slippery "
+            f"until it sets, so it must be clamped. Join them within about {reach:.0f} mm of an edge, where "
+            f"the wood is less than {opens:.0f} mm thick in all and nothing is in the way, or use only screws"
+        )
+
+    @staticmethod
+    def _out_of_reach(clamp: Clamp, group: Sequence[Connection], places: Sequence[tuple], solids: Sequence[Solid]) -> Connection | None:
+        """A joint that this clamp is needed for but can't hold, if there is one."""
+        missed = [c for c, place in zip(group, places) if find_spot(*place, solids, clamp=clamp, any_will_do=True) is None]
+        return missed[0] if len(group) - len(missed) < clamps_needed(len(group)) else None
+
+    def _clamping_layouts(self, step: JoinStep) -> Iterator[tuple]:
+        """Each group of joints held at once, with where the parts meet and the wood in the way."""
         links = [(c.a, c.b) for earlier in self.joins for c in earlier.connections]
         for group in (group for row in step.rows for group in row):
             names = sorted(held_together([n for c in group for n in (c.a, c.b)], links))
@@ -460,20 +485,10 @@ class Project:
                 corners = {name: shape @ turned for name, shape in zip(names, one)}
                 meeting = [shape @ turned for shape in one[len(names) : -1]]
                 solids = [Solid.around(shape) for shape in corners.values()]
-                reached = [
-                    find_spot(
-                        shared_area(meeting[2 * i], meeting[2 * i + 1]), corners[c.a][:, 2].max().item(),
-                        corners[c.b][:, 2].min().item(), solids, any_will_do=True,
-                    ) is not None
+                yield group, [
+                    (shared_area(meeting[2 * i], meeting[2 * i + 1]), corners[c.a][:, 2].max().item(), corners[c.b][:, 2].min().item())
                     for i, c in enumerate(group)
-                ]
-                if sum(reached) < clamps_needed(len(group)):
-                    missed = group[reached.index(False)]
-                    raise ValueError(
-                        f"A clamp can't reach the glued joint between {missed.a!r} and {missed.b!r}. Glue is slippery "
-                        f"until it sets, so it must be clamped. Join them within about {BAR:.0f} mm of an edge, where "
-                        f"the wood is less than {WIDEST:.0f} mm thick in all and nothing is in the way, or use only screws"
-                    )
+                ], solids
 
     def _connect(self, a, b, glue, screw, points) -> Connection:
         for name in (a, b):

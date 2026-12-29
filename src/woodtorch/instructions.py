@@ -144,12 +144,17 @@ def _how_many(tool: Tool, clamps: int) -> str:
     return f"<b>{clamps}&times;</b> " if isinstance(tool, Clamp) and clamps > 1 else ""
 
 
-def _tool_tiles(pictures: _Pictures, title: str, tools: list[Tool], clamps: int) -> str:
+def _most_clamps(tool: Tool, cards: Sequence[tuple[str, Card]]) -> int:
+    """How many of this clamp are used at once, in the step that needs the most."""
+    return max((card.clamps for _, card in cards if tool in card.tools), default=1)
+
+
+def _tool_tiles(pictures: _Pictures, title: str, tools: list[Tool], cards: Sequence[tuple[str, Card]]) -> str:
     """A titled group of tools for the front of the booklet, or nothing if it is empty."""
     if not tools:
         return ""
     tiles = "".join(
-        f'<div class="tile">{_tool_icon(pictures, tool)}{_how_many(tool, clamps)}<b>{escape(tool.name)}</b>'
+        f'<div class="tile">{_tool_icon(pictures, tool)}{_how_many(tool, _most_clamps(tool, cards))}<b>{escape(tool.name)}</b>'
         + (f"<p><i>{escape(tool.label)}</i></p>" if tool.label else "")
         + f"<p>{escape(tool.use)}</p>"
         + (f'<p class="safe">{escape(tool.safety)}</p>' if tool.safety else "")
@@ -310,11 +315,10 @@ def instructions_html(
     for _, card in cards:
         for tool in card.tools:
             tools.setdefault(tool_key(tool), tool)
-    clamps = max((card.clamps for _, card in cards), default=1)
     everyday = [tool for tool in tools.values() if tool.everyday]
     others = [tool for tool in tools.values() if not tool.everyday]
-    tool_groups = _tool_tiles(pictures, "Keep these beside you", everyday, clamps) + _tool_tiles(
-        pictures, "You'll also need" if everyday else "You'll need", others, clamps
+    tool_groups = _tool_tiles(pictures, "Keep these beside you", everyday, cards) + _tool_tiles(
+        pictures, "You'll also need" if everyday else "You'll need", others, cards
     )
     supply_tiles = _supply_tiles(pictures, project, cards, shop_names, supplies)
     pieces = "".join(

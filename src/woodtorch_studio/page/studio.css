@@ -99,15 +99,33 @@ input,select,textarea{font:inherit;color:inherit;background:#fff;border:1px soli
 .ask .row{margin-top:10px;clear:right}
 .about{grid-column:1/-1;font-size:14px;color:var(--soft)}
 
-.tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
-.tool{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:12px 9px 13px 8px;padding:12px;background:#fffdf8}
+.tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:10px}
+.tool{position:relative;display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:12px 9px 13px 8px;padding:12px;background:#fffdf8}
 .tool img{display:block;width:100%;height:auto;aspect-ratio:3/2;margin:4px 0 8px}
-.tool h3{overflow-wrap:anywhere}
+.tool h3{overflow-wrap:anywhere;font-size:23px}
 .tool p{font-size:14px;margin-top:5px}
 .tool .row{margin-top:auto;padding-top:10px}
 .tool button{font-size:14px;padding:4px 10px}
-.tool.spare{opacity:.9;border-style:dashed}.tool.spare img{opacity:.55}
-.saved{margin-bottom:0}.saved span{overflow-wrap:anywhere}
+.tool:not(.owned){border-style:dashed}.tool:not(.owned) img{opacity:.6}
+.tool.owned{border-color:var(--ink)}
+.tool .have[aria-pressed=true]{background:#e8f3ea;border-color:#1f7a3d;color:#1f7a3d;font-weight:700;box-shadow:none}
+.tool [aria-busy=true]{opacity:.6;cursor:progress}
+.tool .needed{color:#a3210f;font-weight:700}
+.tool .own{display:flex;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+.tool .plain{border-color:transparent;background:none;text-decoration:underline;color:var(--soft);padding:4px 2px}
+#saved-in{overflow-wrap:anywhere}
+.picker{width:min(1060px,94vw);height:min(820px,92vh);overflow:hidden}
+.picker[open]{display:flex;flex-direction:column}
+.shelves{flex:1;min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr);gap:18px;margin-top:6px}
+.shelves nav{display:flex;flex-direction:column;gap:4px;overflow:auto;padding:3px}
+.shelves nav button{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;border-color:transparent;background:none}
+.shelves nav button:hover{background:var(--shade)}
+.shelves nav [aria-current]{background:var(--shade);border-color:var(--edge);font-weight:700}
+.shelves nav i{font-style:normal;font-size:13px;color:var(--soft)}
+.shelves nav .needs i{color:#fff;background:var(--red);border-radius:9px;padding:1px 7px}
+#tools-list{position:relative;overflow:auto;padding:0 8px 30px 3px}
+#tools-list section{border:0;border-radius:0;background:none;padding:0 0 26px}
+#tools-list section h3{font-size:28px}
 .warn .row{margin-top:8px}.warn button{font-size:14px}
 #tool-preview{display:block;margin:12px auto 0}
 dialog{border:1.5px solid var(--ink);border-radius:14px 10px 16px 9px;background:var(--card);color:inherit;padding:18px;width:min(440px,94vw)}
@@ -118,4 +136,4 @@ dialog .field{margin-top:10px;font-size:16px}
 dialog details{margin:14px 0}dialog details p{font-size:14px;margin:6px 0}
 dialog .row{margin-top:14px}
 @media (max-width:1000px){main{grid-template-columns:minmax(0,1fr)}.chat{height:520px}}
-@media (max-width:640px){.details{top:auto;bottom:8px;max-height:46%;width:calc(100% - 20px)}.tips{display:none}}
+@media (max-width:640px){.shelves{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.shelves nav{flex-direction:row}.shelves nav button{flex:none}.details{top:auto;bottom:8px;max-height:46%;width:calc(100% - 20px)}.tips{display:none}}

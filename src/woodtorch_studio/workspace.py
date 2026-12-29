@@ -287,9 +287,11 @@ class Workspace:
         with self._reading(self._file):
             if self._file.exists():
                 self._state.update(json.loads(self._file.read_text(encoding="utf-8")))
+                tool_shelf.update_names(self._state)
         with self._reading(self._workshop_file):
             if self._workshop_file.exists():
                 saved = json.loads(self._workshop_file.read_text(encoding="utf-8"))
+                tool_shelf.update_names(saved)
                 older = self._state["materials"]  # Wood used to be saved with the design.
                 self._state.update({field: saved[field] for field in ("tools", "chosen")})
                 self._state.update({field: saved.get(field, _new_state()[field]) for field in _WORKSHOP_FIELDS[2:]})
@@ -452,15 +454,15 @@ class Workspace:
         tools = [(job, self._tool_entry(state, name)) for job, name in sorted(state["chosen"].items())]
         facts = json.dumps([state["plan"], [
             [job, *(entry[field] for field in ("name", "kind", "sizes", "model"))]  # Not where it is kept.
-            for job, entry in (*tools, *(("bench", entry) for entry in self._other_benches(state)))
+            for job, entry in (*tools, *((job, entry) for job in tool_shelf.USES_ALL for entry in self._others(state, job)))
         ]])
         return hashlib.sha256(facts.encode()).hexdigest()
 
     @staticmethod
-    def _other_benches(state: dict) -> list[dict]:
-        """Instructions can use every bench, not only the first choice."""
-        first = state["chosen"].get("bench")
-        return [e for e in state["tools"] if tool_shelf.JOB_OF[e["kind"]] == "bench" and e["name"] != first]
+    def _others(state: dict, job: str) -> list[dict]:
+        """Instructions can use every bench and clamp, not only the first choice."""
+        first = state["chosen"].get(job)
+        return [e for e in state["tools"] if tool_shelf.JOB_OF[e["kind"]] == job and e["name"] != first]
 
     def _booklet_key(self, state: dict, built: _Built) -> str:
         owned = built.matched.owned
@@ -475,7 +477,10 @@ class Workspace:
                 job: tool_shelf.make_tool(self._tool_entry(state, name), self.models)
                 for job, name in state["chosen"].items()
             }
-            others = [tool_shelf.make_tool(entry, self.models) for entry in self._other_benches(state)]
+            others = {
+                job: [tool_shelf.make_tool(entry, self.models) for entry in self._others(state, job)]
+                for job in tool_shelf.USES_ALL
+            }
             toolbox = tool_shelf.make_toolbox(chosen, others)
             # Without a saw, still draw the design as if there were one, and say what is missing.
             saw = chosen.get("saw") or TenonSaw(tool_shelf.STARTING_KERF)
@@ -974,7 +979,7 @@ class Workspace:
     def load_example(self) -> str:
         return self.save_design(json.loads(EXAMPLE.read_text(encoding="utf-8")))
 
-    @_action("Choose which tool to use for its job. For benches, this is the one to use first.", {"name": _NAME}, ("name",))
+    @_action("Choose which tool to use for its job. For benches and clamps, this is the one to use first.", {"name": _NAME}, ("name",))
     def choose_tool(self, name: str) -> str:
         with self._lock:
             state = self._copy()
@@ -986,7 +991,7 @@ class Workspace:
     @_action(
         "Add a tool to the person's workshop, and use it. Only add tools that they say they have. If "
         "another would help, ask them first. Leave out the name and sizes for an ordinary one. They may have "
-        "more than one bench, and instructions use them all, so add each one. Sizes are in millimetres: "
+        "more than one bench or kind of clamp, and instructions use them all, so add each one. Sizes are in millimetres: "
         + "; ".join(
             f"{kind}: {', '.join(tool_shelf.size_names(kind)) or 'no sizes'}" for kind in tool_shelf.KINDS
         ) + ".",
@@ -1025,11 +1030,14 @@ class Workspace:
                 raise ValueError("Add the CAD model again, because it wasn't saved")
             entry = {"name": name, "kind": kind, "sizes": sizes, "model": model}
             tool_shelf.make_tool(entry, self.models)
+            job = tool_shelf.JOB_OF[kind]
+            first = tool_shelf.takes_over(entry, self._tool_entry(state, state["chosen"][job]) if job in state["chosen"] else None)
             state["tools"].append(entry)
-            state["chosen"][tool_shelf.JOB_OF[kind]] = name
+            if first:
+                state["chosen"][job] = name
             state["refused"] = [what for what in state["refused"] if kind not in what.split(" or ")]
             self._commit(state)
-            return self._summary(f"Added {name!r}, and now using it.")
+            return self._summary(f"Added {name!r}, and now using it." if first else f"Added {name!r}, for when {state['chosen'][job]!r} doesn't fit.")
 
     @_action("Take a tool out of the workshop, because the person doesn't have it.", {"name": _NAME}, ("name",))
     def remove_tool(self, name: str) -> str:
@@ -1339,7 +1347,8 @@ class Workspace:
                 },
                 "jobs": [
                     {
-                        "title": title, "uses_all": job == "bench", "chosen": state["chosen"].get(job),
+                        "title": title, "uses_all": job in tool_shelf.USES_ALL, "several": job == "bench",
+                        "kinds": [kind for kind, one in tool_shelf.JOB_OF.items() if one == job], "chosen": state["chosen"].get(job),
                         "tools": [
                             {"name": e["name"], "kind": e["kind"],
                              "sizes": [
@@ -1356,8 +1365,12 @@ class Workspace:
                 "common_wood": [{"name": name, **sizes} for name, sizes in supplies.COMMON.items()],
                 "workshop_file": str(self._workshop_file),
                 "not_owned": self._not_owned(state),
+                "sections": [
+                    {"title": title, "about": about, "kinds": [kind for kind, job in tool_shelf.JOB_OF.items() if job in jobs]}
+                    for title, about, jobs in tool_shelf.SECTIONS
+                ],
                 "kinds": [
-                    {"name": kind, "use": tool_shelf.KINDS[kind].use, "sizes": [
+                    {"name": kind, "several": tool_shelf.JOB_OF[kind] == "bench", "use": tool_shelf.KINDS[kind].use, "sizes": [
                         {"name": size, "text": text, "usual": tool_shelf.usual_sizes(kind)[size]}
                         for size, text in tool_shelf.size_names(kind).items()
                     ]}

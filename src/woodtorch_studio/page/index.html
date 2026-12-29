@@ -34,7 +34,7 @@
     <div class="bar">
       <h2 id="space-title">Your space</h2>
       <div class="row" data-tab="workshop" hidden>
-        <button id="add-tool">+ Tool</button>
+        <button id="choose-tools">+ Tools</button>
         <button id="add-wood">+ Wood</button>
         <button id="add-screws">+ Screws</button>
       </div>
@@ -71,7 +71,7 @@
         </div>
       </div>
     </div>
-    <p class="tips" data-tab="workshop" hidden>Drag things to arrange your workshop. Tools hang on either wall, small things stand on a worktop, and wood leans on a wall. Anything dotted is something you can buy.</p>
+    <p class="tips" data-tab="workshop" hidden>Drag things to arrange your workshop. Tools hang on either wall, small things stand on a worktop, and wood leans on a wall. Anything dotted is something you can buy. Every change is saved for next time, in <span id="saved-in"></span></p>
     <p class="tips" data-tab="design">Drag a thing to move it. Hold Shift to move it up and down. Drag the floor or a wall to look around, and scroll to zoom.</p>
     <div id="things" class="things row" role="group" aria-label="Things in your room"></div>
     <div id="problems" data-tab="design" aria-live="polite"></div>
@@ -86,13 +86,6 @@
       <textarea id="words" rows="3" maxlength="4000" aria-label="Message to your helper" placeholder="What would you like to make?"></textarea>
       <button class="main">Send</button>
     </form>
-  </section>
-
-  <section class="wide" data-tab="workshop" aria-labelledby="more-title" hidden>
-    <h2 id="more-title">Tools you could add</h2>
-    <p class="tips" id="more-tip"></p>
-    <div id="more-tools" class="tools"></div>
-    <p class="tips saved">Every change is saved for next time, in <span id="saved-in"></span></p>
   </section>
 
 </main>
@@ -125,10 +118,18 @@
   </form>
 </dialog>
 
+<dialog id="tools-box" class="picker" aria-labelledby="tools-box-title">
+  <div class="bar"><h2 id="tools-box-title">Which tools do you have?</h2><button class="main" id="tools-done">Done</button></div>
+  <p class="tips">Your designs and instructions use only what you choose here, so leave out anything you don't own.</p>
+  <div class="shelves">
+    <nav id="tools-sections" aria-label="Kinds of tool"></nav>
+    <div id="tools-list" tabindex="-1"></div>
+  </div>
+</dialog>
+
 <dialog id="tool-box" aria-labelledby="tool-box-title">
   <form id="tool-form" method="dialog">
-    <h2 id="tool-box-title">Add a tool</h2>
-    <label>What is it?<select id="tool-kind"></select></label>
+    <h2 id="tool-box-title"></h2>
     <img id="tool-preview" alt="" width="270" height="180">
     <p id="tool-use" class="tips"></p>
     <label>What do you call it?<input id="tool-name" maxlength="40"></label>

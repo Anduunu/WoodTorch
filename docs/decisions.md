@@ -3,6 +3,23 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## Tools are chosen from cards in sections (2026-12-29)
+
+- **Decision:** "+ Tools" opens every tool as a picture, grouped into sections such as Clamps.
+  Choosing one adds it, and choosing it again takes it out. It replaces a drop-down list and a
+  separate list of tools you could add.
+- **Why:** beginners recognise a picture before a name, and sections leave room for more tools.
+- **Left out:** searching, and how many of each clamp someone has.
+
+## People may have several kinds of clamp (2026-12-29)
+
+- **Decision:** a quick-release clamp joins the F-clamp, in 300 mm and 450 mm sizes. Each join uses the
+  first clamp in the toolbox that reaches. `join` only refuses glue if no usual clamp could reach. If
+  one could but isn't in the toolbox, the design is drawn and `missing_tools` asks for it.
+- **Why:** thick joints need a wider clamp, and taking a tool out of a workshop shouldn't break a design.
+  Both sizes share one model with a stretched bar. It is a general design, not a copy of a brand's.
+- **Left out:** using a quick-release clamp to push things apart, and different clamps in one join.
+
 ## The workshop is one place for everything you have (2026-12-29)
 
 - **Decision:** wood and screws moved into the Workshop tab, beside the tools, and it is now a live 3D
@@ -34,7 +51,7 @@ left out. Newest first.
   last, and if there is no room to drill at all, the glue must set first.
 - **Why:** parts slide on wet glue as soon as you drill. Marking now comes before gluing, so
   that there is less to do while it is wet.
-- **Left out:** clamps of other sizes, clamping at an angle, and scrap wood to spread the load.
+- **Left out:** clamps of other sizes (since added), clamping at an angle, and scrap wood to spread the load.
 
 ## Lettering is Comic Mono (2026-12-29)
 

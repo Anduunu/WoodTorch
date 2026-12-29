@@ -3,13 +3,16 @@
 Needs the "cad" extra. Run this after changing a model, then commit the STEP files
 and the triangle files it writes beside them:
 
-    python scripts/make_tool_models.py
+    python scripts/make_tool_models.py quick_clamp
+
+Leave out the names to build every model.
 
 Conventions: millimetres, the origin at the point that does the work, and +z
 pointing away from the wood. See woodtorch/tools.py for each tool's details.
 """
 
 import math
+import sys
 from datetime import datetime
 
 from build123d import (
@@ -146,6 +149,31 @@ def clamp():
     }
 
 
+def quick_clamp():
+    """Opens to 300 mm. ``QuickClamp`` stretches the bar for other sizes."""
+    def side_view(*points, thick):
+        return extrude(Plane.XZ * Polygon(*points, align=None), thick / 2, both=True)
+
+    lower = rounded(side_view((-108, -38), (-108, -4), (-76, -6), (14, -8), (14, -20), (-66, -38), thick=20), 3)
+    arm = rounded(side_view((-108, 54), (-108, 122), (-76, 122), (-58, 96), (14, 74), (14, 58), (-76, 54), thick=20), 3)
+    head = rounded(box(-110, -74, -13, 13, 60, 118), 4)
+    grip = rounded(side_view((-104, 116), (-104, 92), (-150, 90), (-194, 80), (-200, 92), (-192, 106), (-150, 116), thick=22), 5)
+    trigger = rounded(side_view((-104, 82), (-104, 66), (-140, 62), (-178, 54), (-182, 62), (-142, 76), thick=14), 4, Axis.Y)
+    lever = rounded(box(-98, -80, -7, 7, 116, 128), 2)
+    pad = rounded(box(-15, 15, -12, 12, -9, 0), 2, Axis.Z)
+    return {
+        "bar": (box(-100, -80, -3, 3, -14, 400), STEEL),
+        "lower jaw": (lower, DARK),
+        "lower pad": (pad, BLACK),
+        # Everything that slides along the bar.
+        "upper jaw": (arm + head, DARK),
+        "upper jaw grip": (grip, DARK),
+        "upper jaw trigger": (trigger, RED),
+        "upper jaw lever": (lever, RED),
+        "upper jaw pad": (Pos(0, 0, 59) * pad, BLACK),
+    }
+
+
 def folding_workbench():
     holes = [(x, y) for x in range(-240, 241, 80) for y in (35, 90)]
 
@@ -197,14 +225,19 @@ def table():
 
 
 ALL = (
-    tenon_saw, tape_measure, pencil, try_square, ruler, drill, screwdriver, glue_bottle, clamp,
+    tenon_saw, tape_measure, pencil, try_square, ruler, drill, screwdriver, glue_bottle, clamp, quick_clamp,
     folding_workbench, table,
 )
 
 
-def main():
+def main(names):
     MODELS.mkdir(exist_ok=True)
+    unknown = set(names) - {make.__name__ for make in ALL}
+    if unknown:
+        raise SystemExit(f"There is no model called {', '.join(sorted(unknown))}")
     for make in ALL:
+        if names and make.__name__ not in names:
+            continue
         parts = []
         for label, (shape, colour) in make().items():
             part = Compound(shape.solids()) if len(shape.solids()) > 1 else shape.solid()
@@ -220,4 +253,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

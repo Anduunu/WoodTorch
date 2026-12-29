@@ -1,7 +1,8 @@
 """Where a clamp can hold a glued joint.
 
 Wet glue is slippery, so every glued joint must be clamped. ``Project.join`` refuses one that
-can't be, and the guides use the same rules to show where each clamp goes.
+can't be, and the guides use the same rules to show where each clamp goes. The shape of each
+kind of clamp is in ``tools.py``.
 
 Everything here is worked out for one design at a time, with the work turned so that the
 top part is pressed straight down onto the one under it.
@@ -15,10 +16,8 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
-# The shape of a clamp in millimetres, measured from the middle of its pads.
-PAD, BAR, BACK = 13.0, 86.0, 108.0  # The pad's radius, and how far back the bar starts and ends.
-LOWER_JAW, JAW, HANDLE = 30.0, 48.0, 155.0  # How far each part sticks out from the wood.
-WIDEST = 140.0  # The most wood that fits between the pads.
+from woodtorch.tools import CLAMPS, Clamp
+
 _DRILL_ROOM = 34.0  # The middle of a clamp's arm must be this far from a screw, or the drill hits it.
 _STEP = 6.0  # How closely to look for a place.
 _WAYS = ((0.0, 1.0), (-1.0, 0.0), (1.0, 0.0), (0.0, -1.0))  # Which way a clamp may point, front first.
@@ -32,10 +31,11 @@ class ClampSpot:
     inwards: Tensor
     gap: float
     on_bench: bool
+    clamp: Clamp
 
     def clear_of(self, screw: Tensor) -> bool:
         """Whether there is room to drill here with the clamp on."""
-        return bool(_distance(self.point[None, :2], self.inwards[:2], screw[:2]) >= _DRILL_ROOM)
+        return bool(_distance(self.point[None, :2], self.inwards[:2], screw[:2], self.clamp) >= _DRILL_ROOM)
 
 
 @dataclass(frozen=True, eq=False)
@@ -51,10 +51,10 @@ class Solid:
         return cls(outline(corners), corners[:, 2].min().item(), corners[:, 2].max().item())
 
 
-def _distance(points: Tensor, way: Tensor, screw: Tensor) -> Tensor:
+def _distance(points: Tensor, way: Tensor, screw: Tensor, clamp: Clamp) -> Tensor:
     """How far a screw is from a clamp's arm, which runs back from each of these points."""
     away = screw - points
-    along = (away @ -way).clamp(0, BACK)
+    along = (away @ -way).clamp(0, clamp.back)
     return (away + along[:, None] * way).norm(dim=-1)
 
 
@@ -75,9 +75,9 @@ def lying(up: Tensor) -> Tensor:
 
 def find_spot(
     area: Tensor, top: float, bottom: float, wood: Sequence[Solid], benches: Sequence[Solid] = (),
-    screws: Sequence[Tensor] = (), *, any_will_do: bool = False,
+    screws: Sequence[Tensor] = (), *, clamp: Clamp = CLAMPS[0], any_will_do: bool = False,
 ) -> ClampSpot | None:
-    """The best place that a clamp can reach without hitting anything, or ``None``.
+    """The best place that ``clamp`` can reach without hitting anything, or ``None``.
 
     ``area`` is where the parts meet. ``top`` and ``bottom`` are the outsides of the two parts.
     A place clear of every one of the joint's ``screws`` is best, then one clear of any of them.
@@ -86,7 +86,7 @@ def find_spot(
         return None
     area = area[:, :2]
     low, high = area.amin(0), area.amax(0)
-    inset = torch.minimum(torch.full_like(low, PAD + 1), (high - low) * 0.3)
+    inset = torch.minimum(torch.full_like(low, clamp.pad + 1), (high - low) * 0.3)
     axes = [
         torch.linspace(start, end, max(3, min(25, int((end - start) / _STEP) + 2)), dtype=area.dtype)
         for start, end in zip((low + inset).tolist(), (high - inset).tolist())
@@ -97,18 +97,22 @@ def find_spot(
         return None
     central = -(grid - (low + high) / 2).norm(dim=-1)
 
-    along = torch.cat([torch.linspace(-BACK, PAD, 13, dtype=area.dtype), area.new_tensor([-BAR])])
-    across = area.new_tensor([-PAD, 0.0, PAD])
+    pad, bar = clamp.pad, -clamp.reach
+    steps = round((clamp.back + pad) / 10) + 1
+    along = torch.cat([torch.linspace(-clamp.back, pad, steps, dtype=area.dtype), area.new_tensor([bar, -clamp.bar_back])])
+    across = area.new_tensor([-pad, 0.0, pad])
     reach = along[:, None].expand(-1, 3).flatten()
     best: tuple[float, ClampSpot] | None = None
     # Go around the wood alone, or around the wood and the bench that it rests on.
     for bench in (None, *(benches if bottom < 1 else ())):
         under = bottom if bench is None else bench.low
-        if top - under > WIDEST:
+        if top - under > clamp.opens:
             continue
         parts = (  # Each part of the clamp, with the heights that it fills.
-            (reach >= -BACK, under - LOWER_JAW, under), (reach >= -BACK, top, top + JAW),
-            (reach <= -BAR, under - LOWER_JAW, top + WIDEST), (reach >= -PAD, top, top + HANDLE),
+            (reach >= -clamp.bar_back, under - clamp.lower_jaw, under),
+            (reach >= -clamp.back, top, top + clamp.upper_jaw),
+            ((reach <= bar) & (reach >= -clamp.bar_back), under - clamp.lower_jaw, under + clamp.bar_length),
+            (reach >= -pad, top, top + clamp.handle),
         )
         for way in _WAYS:
             forwards, sideways = area.new_tensor(way), area.new_tensor((-way[1], way[0]))
@@ -128,13 +132,13 @@ def find_spot(
                 continue
             scores = central
             if screws:
-                free = torch.stack([_distance(grid, forwards, screw[:2]) >= _DRILL_ROOM for screw in screws])
+                free = torch.stack([_distance(grid, forwards, screw[:2], clamp) >= _DRILL_ROOM for screw in screws])
                 scores = central + 1000.0 * free.all(0) + 1000.0 * free.any(0)
             index = int(torch.where(clear, scores, -torch.inf).argmax())
             if best is None or scores[index] > best[0] + 0.01:
                 point = torch.stack((*grid[index], area.new_tensor(under)))
                 inwards = area.new_tensor((*way, 0.0))
-                best = scores[index].item(), ClampSpot(point, inwards, top - under, bench is not None)
+                best = scores[index].item(), ClampSpot(point, inwards, top - under, bench is not None, clamp)
                 if any_will_do:
                     return best[1]
     return None if best is None else best[1]

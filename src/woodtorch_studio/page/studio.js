@@ -47,6 +47,9 @@ function make(tag, options = {}, ...children) {
 
 let messageTimer = 0;
 function tell(text) {
+  // An open box covers the rest of the page, so the message has to be inside it.
+  const front = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body;
+  if ($("message").parentElement !== front) front.prepend($("message"));
   $("message").textContent = text;
   $("message").hidden = !text;
   clearTimeout(messageTimer);
@@ -715,7 +718,7 @@ function toolDetails(box, name) {
       job.tools.length > 1
         ? make("button", { ariaPressed: String(first), onclick: () => act("choose_tool", { name }) }, job.uses_all ? (first ? "Used first" : "Use first") : first ? "Using this one" : "Use this one")
         : null,
-      job.uses_all && name === tool.kind ? make("button", { onclick: () => act("add_tool", { kind: tool.kind }) }, "I have another") : null,
+      job.several && name === tool.kind ? make("button", { onclick: () => act("add_tool", { kind: tool.kind }) }, "I have another") : null,
       make("button", { onclick: () => act("remove_tool", { name }) }, "Take out")),
   );
 }
@@ -886,7 +889,7 @@ function showThings() {
   );
 }
 
-const some = (tool) => tool === "wood glue" ? "some" : "a";
+const some = (tool) => tool === "wood glue" ? "some" : tool.startsWith("F-") ? "an" : "a";
 /** A message for each tool that the design needs but the workshop doesn't have. */
 const missingTools = () => view.missing.map(({ text, tools }) => make("div", { className: "warn" },
   make("b", {}, "Missing tool: "), text,
@@ -926,26 +929,94 @@ async function loadPictures() {
 }
 
 const toolPicture = (name) => `/api/tool-picture?name=${encodeURIComponent(name)}`;
-let workshopShown = "";
 function showWorkshop() {
   const link = document.querySelector('.tabs a[href="#workshop"]');
   link.replaceChildren("Workshop", ...(view.missing.length ? [make("span", { className: "count", title: "Tools your design needs" }, String(view.missing.length))] : []));
-  // Leave these alone unless they change, so that pictures don't flicker.
-  const now = JSON.stringify(view.not_owned);
-  if (now === workshopShown) return;
-  workshopShown = now;
   $("saved-in").textContent = view.workshop_file;
-  $("more-tip").textContent = view.not_owned.length
-    ? "Your designs and instructions use only what is in your workshop."
-    : "You have one of everything that WoodTorch knows about. Take out anything you don't own, because your designs and instructions use only what is here.";
-  $("more-tools").replaceChildren(...view.not_owned.map((kind) => make("div", { className: "tool spare" },
-    make("h3", {}, words(kind)),
-    make("img", { "data-src": toolPicture(kind), alt: "", width: 270, height: 180 }),
-    make("p", {}, view.kinds.find((k) => k.name === kind).use),
-    make("div", { className: "row" }, make("button", { ariaLabel: `I have ${some(kind)} ${kind}`, onclick: () => act("add_tool", { kind }) }, "+ I have this")),
-  )));
-  loadPictures();
+  if ($("tools-box").open) showTools();
 }
+
+// Choosing tools, in sections such as clamps.
+
+const cards = new Map(); // The part of each tool's card that changes, by its kind.
+/** Lay out every tool once, so that pictures don't flicker when something changes. */
+function layOutTools() {
+  const list = $("tools-list");
+  if (list.childElementCount) return;
+  for (const { title, about, kinds } of view.sections) {
+    const section = make("section", { ariaLabel: title }, make("h3", {}, title), make("p", { className: "tips" }, about),
+      make("div", { className: "tools" }, ...kinds.map((kind) => {
+        const state = make("div"), { use } = view.kinds.find((k) => k.name === kind);
+        const card = make("div", { className: "tool", role: "group", ariaLabel: words(kind) },
+          make("h3", {}, words(kind)), make("img", { "data-src": toolPicture(kind), alt: "", width: 270, height: 180 }), make("p", {}, use), state);
+        state.style.display = "contents";
+        cards.set(kind, { card, state });
+        return card;
+      })));
+    list.append(section);
+    $("tools-sections").append(make("button", { onclick: () => list.scrollTo({ top: section.offsetTop, behavior: "smooth" }) }, title, make("i")));
+  }
+  list.addEventListener("scroll", showSection);
+}
+
+/** Mark the section that is on show. */
+function showSection() {
+  const list = $("tools-list"), links = [...$("tools-sections").children];
+  const atEnd = list.scrollTop + list.clientHeight > list.scrollHeight - 4;
+  const now = atEnd ? links.length - 1 : [...list.children].findLastIndex((section) => section.offsetTop <= list.scrollTop + 60);
+  links.forEach((link, i) => i === Math.max(0, now) ? link.setAttribute("aria-current", "true") : link.removeAttribute("aria-current"));
+}
+
+// Each change can take a second or two, so show it at once and let people carry on choosing.
+const changing = new Set();
+let lastChange = Promise.resolve();
+function changeTools(does, name, args) {
+  if (changing.has(does)) return;
+  changing.add(does);
+  showTools();
+  lastChange = lastChange.then(() => act(name, args)).finally(() => { changing.delete(does); showTools(); });
+}
+
+function showTools() {
+  const focused = document.activeElement?.dataset?.does, tools = view.jobs.flatMap((job) => job.tools);
+  for (const [kind, { card, state }] of cards) {
+    const job = view.jobs.find((one) => one.kinds.includes(kind)), mine = tools.filter((tool) => tool.kind === kind);
+    const owned = mine.some((tool) => tool.name === kind) !== changing.has(`have ${kind}`), needed = view.missing.find((one) => one.tools.includes(kind));
+    // Remember which button has the keyboard, because these are made again.
+    const button = (what, text, name, args, options = {}) => {
+      const does = `${what} ${kind}`;
+      return make("button", { ...options, "data-does": does, ariaBusy: String(changing.has(does)), onclick: () => changeTools(does, name, args) }, text);
+    };
+    card.classList.toggle("owned", owned || mine.some((tool) => tool.name !== kind));
+    state.replaceChildren(
+      ...(needed ? [make("p", { className: "needed" }, needed.tools.length > 1 ? "Your design needs one of these" : "Your design needs this")] : []),
+      ...mine.filter((tool) => tool.name !== kind).map(({ name }) => make("p", { className: "own" }, name,
+        make("button", { ariaLabel: `Take out ${name}`, onclick: () => changeTools(`out ${name}`, "remove_tool", { name }) }, "Take out"))),
+      ...(job.uses_all && job.tools.length > 1 && mine.some((tool) => tool.name === job.chosen) ? [make("p", {}, make("b", {}, "Used first, wherever it fits"))] : []),
+      make("div", { className: "row" },
+        button("have", owned ? "✓ I have this" : "+ I have this", owned ? "remove_tool" : "add_tool", owned ? { name: kind } : { kind },
+          { className: "have", ariaPressed: String(owned), title: owned ? "Choose this again to take it out" : "" }),
+        owned && job.several ? button("another", "+ Another", "add_tool", { kind }) : null,
+        owned && job.uses_all && job.chosen !== kind ? button("first", "Use first", "choose_tool", { name: kind }) : null,
+        make("button", { className: "plain", "data-does": `own ${kind}`, onclick: () => describeTool(kind) }, "My own version…")),
+    );
+  }
+  view.sections.forEach(({ kinds }, i) => {
+    const link = $("tools-sections").children[i], count = tools.filter((tool) => kinds.includes(tool.kind)).length;
+    const needs = view.missing.some((one) => one.tools.some((kind) => kinds.includes(kind)));
+    link.classList.toggle("needs", needs);
+    link.lastChild.textContent = needs ? "needed" : count || "";
+  });
+  if (focused) document.querySelector(`[data-does="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+}
+$("choose-tools").addEventListener("click", () => {
+  layOutTools();
+  $("tools-box").showModal();
+  showTools();
+  showSection();
+  loadPictures();
+});
+$("tools-done").addEventListener("click", () => $("tools-box").close());
 
 // Asking whether to add what a design needs.
 
@@ -1099,25 +1170,22 @@ $("screws-form").addEventListener("submit", async (event) => {
   }
 });
 
-// Adding a tool.
+// Adding someone's own version of a tool.
 
-function showToolSizes() {
-  const kind = view.kinds.find((k) => k.name === $("tool-kind").value), owned = !view.not_owned.includes(kind.name);
-  $("tool-preview").src = toolPicture(kind.name);
+let describing = null; // The kind of tool.
+function describeTool(name) {
+  const kind = view.kinds.find((k) => k.name === name), owned = !view.not_owned.includes(name);
+  describing = kind;
+  $("tool-form").reset();
+  $("tool-problem").hidden = true;
+  $("tool-box-title").textContent = `Your own ${name}`;
+  $("tool-preview").src = toolPicture(name);
   $("tool-use").textContent = kind.use;
   $("tool-name").placeholder = owned ? "My other one" : words(kind.name);
   $("tool-sizes").replaceChildren(...kind.sizes.map((size) => make("label", { className: "field" },
     make("span", {}, size.text), make("input", { type: "number", min: 0, step: "any", value: size.usual, name: size.name }), make("i", {}, "mm"))));
-}
-$("add-tool").addEventListener("click", () => {
-  $("tool-form").reset();
-  $("tool-kind").replaceChildren(...view.kinds.map((k) => make("option", { value: k.name }, words(k.name))));
-  $("tool-kind").value = view.not_owned[0] ?? view.kinds[0].name;
-  $("tool-problem").hidden = true;
-  showToolSizes();
   $("tool-box").showModal();
-});
-$("tool-kind").addEventListener("change", showToolSizes);
+}
 $("tool-cancel").addEventListener("click", () => $("tool-box").close());
 $("tool-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1125,9 +1193,8 @@ $("tool-form").addEventListener("submit", async (event) => {
   save.disabled = true;
   problem.hidden = true;
   try {
-    const kind = $("tool-kind").value, name = $("tool-name").value.trim() || kind;
-    const isBench = view.jobs.find((job) => job.uses_all).tools.some((t) => t.kind === kind);
-    if (name === kind && !isBench && !view.not_owned.includes(kind)) throw new Error(`You already have ${some(kind)} ${kind}. Give this one a name of its own.`);
+    const { name: kind, several } = describing, name = $("tool-name").value.trim() || kind;
+    if (name === kind && !several && !view.not_owned.includes(kind)) throw new Error(`You already have ${some(kind)} ${kind}. Give this one a name of its own.`);
     const sizes = {};
     for (const input of $("tool-sizes").querySelectorAll("input")) {
       if (!Number.isFinite(input.valueAsNumber)) throw new Error("Fill in every size.");

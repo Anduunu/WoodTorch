@@ -24,7 +24,7 @@ from torch import Tensor
 from woodtorch.board import Board, cot_degrees
 from woodtorch.cad import load_model
 from woodtorch.clamping import (
-    LOWER_JAW, ClampSpot, Solid, all_inside, clamps_needed, find_spot, lying, outline, shared_area,
+    ClampSpot, Solid, all_inside, clamps_needed, find_spot, lying, outline, shared_area,
 )
 from woodtorch.connections import Joint, _depth
 from woodtorch.mesh import Mesh, block, hexahedron, join, lathe, screw_mesh, strip, vector
@@ -32,7 +32,7 @@ from woodtorch.needs import missing_tools, number, uses_square
 from woodtorch.placement import PlacedBoard
 from woodtorch.project import Connection, CutStep, JoinStep, Project, held_together
 from woodtorch.render import RED_PENCIL, TOWARDS_VIEWER, Arrow, Item, Mark, Measure, Note, Scene, Turn
-from woodtorch.tools import Tool, Workbench
+from woodtorch.tools import Clamp, Tool, Workbench
 
 # The wood being worked on is bright. Everything already done is pale.
 BRIGHT, BRIGHT_END = (0.84, 0.69, 0.50), (0.73, 0.56, 0.38)
@@ -119,8 +119,9 @@ def tool_item(
     for label, mesh in load_model(tool.cad).items():
         if label in hide:
             continue
-        if tool.model_scale != (1.0, 1.0, 1.0):
-            mesh = replace(mesh, triangles=mesh.triangles * vector(*tool.model_scale))
+        scale = tool.part_scale(label)
+        if scale != (1.0, 1.0, 1.0):
+            mesh = replace(mesh, triangles=mesh.triangles * vector(*scale))
         for start, offset in (slide or {}).items():
             if label.startswith(start):
                 mesh = mesh.moved(offset)
@@ -130,7 +131,7 @@ def tool_item(
 
 def tool_key(tool: Tool) -> object:
     """What makes a tool a separate thing to fetch. Two benches are, even if they are alike."""
-    return id(tool) if isinstance(tool, Workbench) else tool.name
+    return id(tool) if isinstance(tool, (Workbench, Clamp)) else tool.name
 
 
 def bench_height(bench: Workbench) -> float:
@@ -328,6 +329,11 @@ class CutGuide(Guide):
             items.append(tool_item(self.support, middle, hide=("front pegs", "back pegs")))
         return items
 
+    @property
+    def clamp(self) -> Clamp | None:
+        """For holding the wood on a bench that can't grip it."""
+        return self.tools.clamp_for(self.thick + self.bench.top_thickness)
+
     def _holding_bench(self) -> list[Item]:
         bench, half, x = self.bench, self.bench.top_length / 2, self._bench_x()
         rest_is_longer = self.rest_is_longer
@@ -339,8 +345,7 @@ class CutGuide(Guide):
             return [tool_item(bench, vector(x, self.width / 2, 0), slide=grip)]
         # Without jaws, line the wood up with the front edge and clamp it there.
         items = [tool_item(bench, vector(x, bench.top_width / 2, 0), hide=("front pegs", "back pegs"))]
-        clamp = self.tools.clamp
-        gap = self.thick + bench.top_thickness
+        clamp, gap = self.clamp, self.thick + bench.top_thickness
         edge, inwards = (x - half, 1) if rest_is_longer else (x + half, -1)
         low, high = (self.near, number(self.step.board.length)) if rest_is_longer else (0, self.near)
         turned = axes(vector(0, 1, 0), vector(-1, 0, 0), vector(0, 0, 1))
@@ -455,7 +460,7 @@ class CutGuide(Guide):
             + ", with the line just past the end of the bench."
             + (" Rest the far end on your other bench." if self.support is not None else ""),
             Scene(items, (), [vector(*p) for p in self._hold_corners()]),
-            (bench, *([self.support] if self.support is not None else []), *([] if grips else [tools.clamp])),
+            (bench, *([self.support] if self.support is not None else []), *([] if grips else [self.clamp])),
         )
         across = vector(self.end_far - self.near, self.width, 0)
         across = across / across.norm()
@@ -552,6 +557,7 @@ class Setup:
     parts: dict[str, PlacedBoard]
     new: tuple[str, ...]
     places: tuple[tuple[Workbench, float, float], ...]  # Each bench and its middle. Empty if on the floor.
+    clamp: Clamp | None  # What holds the joints while the glue is wet, if there is any.
     furniture: tuple[Item, ...] = field(default=())
 
     @property
@@ -624,6 +630,7 @@ class Setup:
                 find_spot(
                     self.overlap(c), self.corners(c.a)[:, 2].max().item(), self.corners(c.b)[:, 2].min().item(),
                     wood_in_the_way, benches, [point for joint, point in self.screw_tops() if joint in c.joints],
+                    clamp=self.clamp,
                 )
                 for c in self.connections
             )
@@ -658,12 +665,11 @@ class Setup:
         return free if held else []
 
     def clamps(self) -> list[Item]:
-        clamp = self.shop.tools.clamp
         return [
             tool_item(
-                clamp, spot.point,
+                spot.clamp, spot.point,
                 axes(spot.inwards, torch.linalg.cross(vector(0, 0, 1), spot.inwards), vector(0, 0, 1)),
-                slide={"upper jaw": vector(0, 0, spot.gap - clamp.model_gap)},
+                slide={"upper jaw": vector(0, 0, spot.gap - spot.clamp.model_gap)},
             )
             for spot in self.clamp_spots
         ]
@@ -785,7 +791,7 @@ class GlueMethod(Method):
         caption = f"Clamp {what}, so that nothing can slide. Wipe off any extra glue."
         if setup.hangs_off_bench:
             caption += f" Let the wood hang over the edge of the bench to fit {it} on."
-        elif not setup.benches and any(spot.point[2] < LOWER_JAW for spot in spots):
+        elif not setup.benches and any(spot.point[2] < spot.clamp.lower_jaw for spot in spots):
             caption += f" Lift the wood a little to fit {it} on."
         if not setup.screw_tops():
             caption += f" Leave {it} on until the glue is dry."
@@ -799,7 +805,7 @@ class GlueMethod(Method):
         around = [area + vector(x, y, 0) for area in areas for x in (-90, 90) for y in (-90, 90)]
         return Action(
             "Clamp", caption, Scene([*items, *clamps], (), [*around, *(item.mesh.points for item in clamps)]),
-            (self.tools.clamp,),
+            (setup.clamp,),
         )
 
     def check(self) -> str:
@@ -1025,7 +1031,7 @@ class JoinGuide(Guide):
             tool_item(bench, vector(x, y, 0), hide=("front pegs", "back pegs")) for bench, x, y in places
         )
         new = tuple(n for n in parts if shop.joined_to(n, also=done) == {n} and n in names)
-        return Setup(shop, connections, pose, parts, new, tuple(places), furniture)
+        return Setup(shop, connections, pose, parts, new, tuple(places), self.step.clamp, furniture)
 
     def _choose_benches(
         self, parts: dict[str, PlacedBoard], pose: Pose, size: tuple[float, float, float]
