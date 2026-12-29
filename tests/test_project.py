@@ -79,14 +79,17 @@ def test_mirrored_block_makes_and_joins_both_sides():
     assert [p.item() for p in right.screws[0].params[:3]] == [590, 100, 40]
 
 
-def test_page_escapes_names():
-    page = instructions_html(small_project())
+@pytest.fixture(scope="module")
+def page():
+    return instructions_html(small_project())
+
+
+def test_page_escapes_names(page):
     assert "Test &lt;shelf&gt;" in page
     assert "<shelf>" not in page
 
 
-def test_every_step_can_be_reached_from_its_stage():
-    page = instructions_html(small_project())
+def test_every_step_can_be_reached_from_its_stage(page):
     steps = re.findall(r'<section class="step" id="(step-\d+)"', page)
     strips = re.findall(r'<nav class="strip".*?</nav>', page)
     assert re.findall(r'href="#(step-\d+)"', "".join(strips)) == steps
@@ -94,8 +97,8 @@ def test_every_step_can_be_reached_from_its_stage():
     assert page.count('aria-label="The finished piece"') == 1
 
 
-def test_the_same_project_gives_the_same_page():
-    assert instructions_html(small_project()) == instructions_html(small_project())
+def test_the_same_project_gives_the_same_page(page):
+    assert instructions_html(small_project()) == page
 
 
 def test_mistakes_are_explained():

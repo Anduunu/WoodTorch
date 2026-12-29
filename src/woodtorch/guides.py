@@ -24,16 +24,20 @@ from woodtorch.board import Board, cot_degrees
 from woodtorch.cad import load_model
 from woodtorch.connections import Joint, _depth
 from woodtorch.mesh import Mesh, block, hexahedron, join, lathe, screw_mesh, strip, vector
+from woodtorch.needs import missing_tools, number, uses_square
 from woodtorch.placement import PlacedBoard
 from woodtorch.project import Connection, CutStep, JoinStep, Project
 from woodtorch.render import RED_PENCIL, Arrow, Item, Mark, Measure, Note, Scene, Turn
-from woodtorch.tools import Tool
+from woodtorch.tools import Tool, Workbench
 
 # The wood being worked on is bright. Everything already done is pale.
 BRIGHT, BRIGHT_END = (0.84, 0.69, 0.50), (0.73, 0.56, 0.38)
 PALE, PALE_END = (0.96, 0.93, 0.87), (0.90, 0.85, 0.77)
 HOLE, TAPE, GLUE = (0.15, 0.15, 0.17), (0.99, 0.85, 0.25), (1.0, 0.99, 0.93)
 IDENTITY = torch.eye(3, dtype=torch.float64)
+_LEVEL = 5.0  # How closely the heights of two benches must match to share the work.
+_WIDEST_GAP = 1000.0  # Between two benches with work across them.
+_UNSUPPORTED = 400.0  # How far a board may stick out past a bench before its end needs a rest.
 
 
 @dataclass(frozen=True, eq=False)
@@ -66,14 +70,6 @@ class Card:
     tools: tuple[Tool, ...]
     actions: tuple[Action, ...]
     warning: str = ""
-
-
-def number(value: Tensor | float) -> float:
-    if isinstance(value, Tensor):
-        if value.numel() != 1:
-            raise ValueError("Instructions need one design, not a batch. Choose one first")
-        return value.item()
-    return float(value)
 
 
 def mm(value: float) -> str:
@@ -125,6 +121,35 @@ def tool_item(
                 mesh = mesh.moved(offset)
         parts.append(mesh)
     return Item(join(parts).moved(position, rotation))
+
+
+def tool_key(tool: Tool) -> object:
+    """What makes a tool a separate thing to fetch. Two benches are, even if they are alike."""
+    return id(tool) if isinstance(tool, Workbench) else tool.name
+
+
+def bench_height(bench: Workbench) -> float:
+    """How high the top is above the floor. The model's origin is on its top."""
+    low = min(mesh.points[:, 2].min().item() for mesh in load_model(bench.cad).values())
+    return -low * bench.model_scale[2]
+
+
+def level_with(bench: Workbench, benches: Sequence[Workbench]) -> list[Workbench]:
+    """The other benches that work can rest on at the same time as this one."""
+    height = bench_height(bench)
+    return [
+        other for other in benches
+        if other is not bench and abs(bench_height(other) - height) <= _LEVEL
+    ]
+
+
+def on_benches(benches: Sequence[Workbench]) -> str:
+    names = [bench.name for bench in benches]
+    if len(names) == 1:
+        return f"On the {names[0]}"
+    if names[0] == names[1]:
+        return f"Across two {names[0]}{'es' if names[0].endswith('ch') else 's'}"
+    return f"Across the {names[0]} and the {names[1]}"
 
 
 def wood(corners: Tensor, label: str = "", *, bright: bool = True) -> Item:
@@ -219,7 +244,7 @@ class Guide(ABC):
 
     def place(self) -> str:
         """Where to work."""
-        return f"On the {self.tools.bench.name}"
+        return on_benches(self.tools.benches[:1])
 
     def warning(self) -> str:
         return ""
@@ -231,10 +256,10 @@ class Guide(ABC):
         if bool(self.badge()) != (repeat is not None):
             raise ValueError(f"{type(self).__name__} must explain how to repeat the step")
         actions = [*prepare, *perform, *([repeat] if repeat else []), self.check()]
-        tools: dict[str, Tool] = {}
+        tools: dict[object, Tool] = {}
         for action in actions:
             for tool in action.tools:
-                tools.setdefault(tool.name, tool)
+                tools.setdefault(tool_key(tool), tool)
         return Card(
             self.title(), self.badge(), self.place(), tuple(self.needs()),
             tuple(tools.values()), tuple(actions), self.warning(),
@@ -254,10 +279,11 @@ class CutGuide(Guide):
         self.near, self.far = number(piece.length), number(piece.far_length)
         self.start_far = self.width * number(cot_degrees(board.start_angle))
         self.end_far = self.start_far + self.far
-        self.square = (
-            abs(self.end_far - self.near) < 0.5 and self.width <= 220
-        )
+        self.square = uses_square(step, self.tools)
         self.waste = step.name is None
+        self.bench = self.tools.bench_for_sawing(self.width)
+        self.rest_is_longer = number(board.length) - self.near >= self.near
+        self.support, self.support_x = self._find_support()
         self.letter = "" if self.waste else shop.letter_of(piece)
 
     # Pieces of the scene. The board's near corner is at x = 0, y = 0.
@@ -272,14 +298,39 @@ class CutGuide(Guide):
             wood(piece, self.letter, bright=not self.waste), wood(rest, bright=self.waste)
         ]
 
+    def _bench_x(self) -> float:
+        """The middle of the bench, with the cut just off its end."""
+        half = self.bench.top_length / 2
+        if self.rest_is_longer:
+            return max(self.near, self.end_far) + 30 + half
+        return min(self.near, self.end_far) - 30 - half
+
+    def _find_support(self) -> tuple[Workbench | None, float]:
+        """A second bench for the far end of a long board, and where its middle goes."""
+        if self.bench is None:
+            return None, 0.0
+        away = 1 if self.rest_is_longer else -1
+        tip = number(self.step.board.length) if self.rest_is_longer else 0.0
+        end = self._bench_x() + away * self.bench.top_length / 2
+        if (tip - end) * away <= _UNSUPPORTED:
+            return None, 0.0
+        for other in level_with(self.bench, self.tools.benches):
+            half = other.top_length / 2
+            # Under the end of the board, but clear of the first bench.
+            return other, away * max((tip * away) - half, end * away + 40 + half)
+        return None, 0.0
+
     def _bench(self) -> list[Item]:
-        """The bench, holding the longer side of the board with the cut just off its end."""
-        bench, half = self.tools.bench, self.tools.bench.top_length / 2
-        rest_is_longer = number(self.step.board.length) - self.near >= self.near
-        if rest_is_longer:
-            x = max(self.near, self.end_far) + 30 + half
-        else:
-            x = min(self.near, self.end_far) - 30 - half
+        """The bench, holding the longer side of the board, and any support for its end."""
+        items = self._holding_bench()
+        if self.support is not None:
+            middle = vector(self.support_x, self.width / 2, 0)
+            items.append(tool_item(self.support, middle, hide=("front pegs", "back pegs")))
+        return items
+
+    def _holding_bench(self) -> list[Item]:
+        bench, half, x = self.bench, self.bench.top_length / 2, self._bench_x()
+        rest_is_longer = self.rest_is_longer
         if bench.grips(self.width):
             grip = {
                 "front pegs": vector(0, -self.width / 2, 0),
@@ -345,6 +396,9 @@ class CutGuide(Guide):
 
     # The pattern.
 
+    def place(self) -> str:
+        return on_benches([self.bench])
+
     def title(self) -> str:
         if self.waste:
             return f"Trim the end of {self.step.stock}"
@@ -392,15 +446,16 @@ class CutGuide(Guide):
         ]
 
     def perform(self) -> list[Action]:
-        tools, bench = self.tools, self.tools.bench
+        tools, bench = self.tools, self.bench
         items = [*self._bench(), *self._wood(), self._line()]
         grips = bench.grips(self.width)
         hold = Action(
             "Hold it",
             ("Grip the wood" if grips else "Clamp the wood")
-            + ", with the line just past the end of the bench.",
+            + ", with the line just past the end of the bench."
+            + (" Rest the far end on your other bench." if self.support is not None else ""),
             Scene(items, (), [vector(*p) for p in self._hold_corners()]),
-            (bench,) if grips else (bench, tools.clamp),
+            (bench, *([self.support] if self.support is not None else []), *([] if grips else [tools.clamp])),
         )
         across = vector(self.end_far - self.near, self.width, 0)
         across = across / across.norm()
@@ -420,10 +475,11 @@ class CutGuide(Guide):
         return [hold, cut]
 
     def _hold_corners(self):
-        half = self.tools.bench.top_length / 2
-        rest_is_longer = number(self.step.board.length) - self.near >= self.near
-        edge = max(self.near, self.end_far) + 30 if rest_is_longer else min(self.near, self.end_far) - 30
-        inside = edge + (2 * half if rest_is_longer else -2 * half)
+        half, away = self.bench.top_length / 2, 1 if self.rest_is_longer else -1
+        edge = self._bench_x() - away * half
+        inside = edge + away * 2 * half
+        if self.support is not None:
+            inside = self.support_x + away * self.support.top_length / 2
         ends = (min(edge - 60, inside), max(edge + 60, inside))
         return [(x, y, z) for x in ends for y in (-120, self.width + 120) for z in (-120, 40)]
 
@@ -486,7 +542,7 @@ class Setup:
     pose: Pose
     parts: dict[str, PlacedBoard]
     new: tuple[str, ...]
-    on_bench: bool
+    benches: tuple[Workbench, ...]  # Empty if it is on the floor.
     furniture: tuple[Item, ...] = field(default=())
 
     @property
@@ -840,13 +896,78 @@ class JoinGuide(Guide):
         shift = -(low + high) / 2
         shift[2] = -low[2]
         length, width, height = (high - low).tolist()
-        bench = self.tools.bench
-        on_bench = bench.fits(length, width, height)
-        furniture = ()
-        if on_bench:
-            furniture = (tool_item(bench, vector(0, 0, 0), hide=("front pegs", "back pegs")),)
+        pose = Pose(rotation, shift)
+        places = self._choose_benches(parts, pose, (length, width, height))
+        furniture = tuple(
+            tool_item(bench, vector(x, y, 0), hide=("front pegs", "back pegs")) for bench, x, y in places
+        )
         new = tuple(n for n in parts if shop.joined_to(n) == {n} and n in names)
-        return Setup(shop, connections, Pose(rotation, shift), parts, new, on_bench, furniture)
+        return Setup(shop, connections, pose, parts, new, tuple(bench for bench, _, _ in places), furniture)
+
+    def _choose_benches(
+        self, parts: dict[str, PlacedBoard], pose: Pose, size: tuple[float, float, float]
+    ) -> list[tuple[Workbench, float, float]]:
+        """Which benches to work on, and where the middle of each goes. An empty list means the floor."""
+        benches, (length, width, height) = self.tools.benches, size
+        for bench in benches:
+            if bench.fits(length, width, height):
+                return [(bench, 0.0, 0.0)]
+        for i, first in enumerate(benches):
+            if height > first.max_work_height:
+                continue
+            for second in level_with(first, benches[i + 1 :]):
+                # Side by side under wide work, or end to end under long work.
+                apart_y = max(width, first.top_width + second.top_width)
+                apart_x = max(length, first.top_length + second.top_length)
+                beside = [
+                    (first, 0.0, (first.top_width - apart_y) / 2), (second, 0.0, (apart_y - second.top_width) / 2),
+                ]
+                in_line = [
+                    (first, (first.top_length - apart_x) / 2, 0.0), (second, (apart_x - second.top_length) / 2, 0.0),
+                ]
+                overhang = 1.5 if height <= 100 else 1.0  # The same as on one bench.
+                shortest, narrowest = min(first.top_length, second.top_length), min(first.top_width, second.top_width)
+                if (
+                    length <= shortest * overhang
+                    and apart_y - first.top_width - second.top_width <= _WIDEST_GAP
+                    and self._is_held_up(parts, pose, beside)
+                ):
+                    return beside
+                if (
+                    width <= narrowest * overhang
+                    and apart_x - first.top_length - second.top_length <= _WIDEST_GAP
+                    and self._is_held_up(parts, pose, in_line)
+                ):
+                    return in_line
+        return []
+
+    def _is_held_up(self, parts: dict[str, PlacedBoard], pose: Pose, places) -> bool:
+        """Whether everything at the bottom rests on both benches, or is balanced on one.
+
+        Parts that are already joined count as one thing.
+        """
+        waiting = set(parts)
+        while waiting:
+            group = self.shop.joined_to(next(iter(waiting))) & set(parts)
+            waiting -= group
+            low = [c for c in (pose(parts[n].corners) for n in group) if c[:, 2].min() < 1]
+            if not low:
+                continue  # It lies on top of something else.
+            boxes = [(c[c[:, 2] < 1].amin(0).tolist(), c[c[:, 2] < 1].amax(0).tolist()) for c in low]
+            everything = torch.cat([pose(parts[n].corners) for n in group])
+            middle = ((everything.amin(0) + everything.amax(0)) / 2).tolist()
+            touching, balanced = 0, False
+            for bench, x, y in places:
+                left, right = x - bench.top_length / 2, x + bench.top_length / 2
+                front, back = y - bench.top_width / 2, y + bench.top_width / 2
+                touching += any(
+                    min(b[0], right) - max(a[0], left) > 20 and min(b[1], back) - max(a[1], front) > 20
+                    for a, b in boxes
+                )
+                balanced |= left < middle[0] < right and front < middle[1] < back
+            if not balanced and touching < 2:
+                return False
+        return True
 
     # The pattern.
 
@@ -874,8 +995,8 @@ class JoinGuide(Guide):
 
     def place(self) -> str:
         setup = self.setups[0]
-        where = super().place() if setup.on_bench else "On the floor"
-        on_its_side = not setup.on_bench and setup.pose.rotation[2, 2] < 0.999
+        where = on_benches(setup.benches) if setup.benches else "On the floor"
+        on_its_side = not setup.benches and setup.pose.rotation[2, 2] < 0.999
         return f"{where}, lying on its side" if on_its_side else where
 
     def needs(self) -> list[Need]:
@@ -935,8 +1056,7 @@ class JoinGuide(Guide):
         tools = (self.tools.tape, self.tools.pencil) if any(
             isinstance(n, Measure) for n in scene.notes
         ) else ()
-        bench = (self.tools.bench,) if self.setups[0].on_bench else ()
-        return [Action("Line up", caption, scene, (*bench, *tools))]
+        return [Action("Line up", caption, scene, (*self.setups[0].benches, *tools))]
 
     def perform(self) -> list[Action]:
         return [action for method in self.methods for action in method.actions()]
@@ -1041,6 +1161,9 @@ GUIDES: dict[type, type[Guide]] = {CutStep: CutGuide, JoinStep: JoinGuide}
 def make_cards(project: Project) -> list[tuple[str, Card]]:
     """Every step as a card, in build order, with the section it belongs to."""
     shop = Workshop(project)
+    missing = missing_tools(project)
+    if missing:
+        raise ValueError(" ".join(str(one) for one in missing).rstrip("."))
     cards = []
     for section, step in project.build_order():
         cards.append((section, GUIDES[type(step)](shop, step).card()))

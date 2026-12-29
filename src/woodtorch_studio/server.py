@@ -110,6 +110,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send(draw(query.get("name", "")), "image/svg+xml")
             except ValueError as error:
                 self._refuse(HTTPStatus.NOT_FOUND, str(error))
+        elif url.path == "/api/workshop-picture":
+            self._send(workspace.workshop_picture(), "image/png")
         elif url.path == "/instructions" and workspace.booklet:
             self._send(workspace.booklet, "text/html; charset=utf-8", rules=_BOOKLET_RULES)
         else:
@@ -224,17 +226,28 @@ class _Handler(BaseHTTPRequestHandler):
         return True
 
 
+def usual_workshop(folder: Path) -> Path:
+    """Where to save someone's tools: in their copy of the WoodTorch repo, if they have one.
+
+    Installed packages have no repo, so then it is with the rest of their work.
+    """
+    repo = _HERE.parents[1]
+    return repo / "workshop" if (repo / "pyproject.toml").is_file() else folder
+
+
 def run(
-    folder: str | Path | None = None, *, assistant: Assistant | None = None, port: int = 8765,
+    folder: str | Path | None = None, *, workshop: str | Path | None = None, assistant: Assistant | None = None, port: int = 8765,
     open_browser: bool = True,
 ) -> None:
     """Start the Studio, and keep it going until Ctrl+C.
 
-    Work is saved in ``folder``, which is ``WoodTorch`` in your home folder by default.
+    Work is saved in ``folder``, which is ``WoodTorch`` in your home folder by default. Your
+    tools are saved in ``workshop``, which is a folder in this repo by default.
     """
     folder = Path(folder) if folder is not None else Path.home() / "WoodTorch"
-    server = StudioServer(Workspace(folder), assistant, port)
-    print(f"WoodTorch Studio is at {server.url}\nYour work is saved in {folder}\nPress Ctrl+C to stop.")
+    workshop = Path(workshop) if workshop is not None else usual_workshop(folder)
+    server = StudioServer(Workspace(folder, workshop), assistant, port)
+    print(f"WoodTorch Studio is at {server.url}\nYour work is saved in {folder}\nYour workshop is saved in {workshop}\nPress Ctrl+C to stop.")
     if open_browser:
         webbrowser.open(server.url)
     try:

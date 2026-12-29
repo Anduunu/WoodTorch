@@ -1,19 +1,22 @@
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from http.client import HTTPConnection
+from pathlib import Path
 
 import pytest
 import torch
 
 from woodtorch import build_project
-from woodtorch.instructions import instructions_html
 from woodtorch_studio import EXAMPLE, tool_shelf, wood_shelf
 from woodtorch_studio.assistant import Assistant, Reply
 from woodtorch_studio.mcp import GUIDE
-from woodtorch_studio.server import StudioServer
+from woodtorch_studio.server import StudioServer, usual_workshop
 from woodtorch_studio.workspace import Workspace
 from woodtorch.tools import MODELS, FoldingWorkbench
+from woodtorch.workshop import workshop_picture
 
 
 @pytest.fixture
@@ -270,9 +273,146 @@ def test_impossible_tools(workspace, arguments, message):
         workspace.do("add_tool", arguments)
 
 
-def test_standard_tools_stay(workspace):
-    with pytest.raises(ValueError, match="standard"):
-        workspace.do("remove_tool", {"name": "pencil"})
+# The workshop.
+
+
+def take_out(workspace, *names):
+    for name in names:
+        workspace.do("remove_tool", {"name": name})
+
+
+def test_people_start_with_one_of_everything(workspace):
+    view = workspace.view()
+    assert [tool["name"] for job in view["jobs"] for tool in job["tools"]] == list(tool_shelf.KINDS)
+    assert view["not_owned"] == [] and view["missing"] == []
+
+
+def test_a_design_needs_tools_from_the_workshop(shelves):
+    take_out(shelves, "wood glue")
+    view = shelves.view()
+    assert view["not_owned"] == ["wood glue"]
+    (missing,) = view["missing"]
+    assert missing["tools"] == ("wood glue",) and "with screws alone" in missing["text"]
+    assert view["design"]["parts"]["lower shelf"]["letter"] == "E"  # It is still a finished design.
+    said = shelves.do("describe")
+    assert "MISSING TOOL: This needs some wood glue" in said and "There are no problems." not in said
+    assert '"tools_they_do_not_have": ["wood glue"]' in said
+    with pytest.raises(ValueError, match="missing a tool. This needs some wood glue"):
+        shelves.make_booklet()
+    assert "There are no problems." in shelves.do("add_tool", {"kind": "wood glue"})
+    assert not shelves.view()["missing"]
+
+
+def test_an_empty_workshop_still_shows_the_design(workspace):
+    take_out(workspace, *tool_shelf.KINDS)
+    workspace.do("load_example")
+    view = workspace.view()
+    assert view["design"]["parts"] and all(job["chosen"] is None for job in view["jobs"])
+    assert ["tenon saw"] in [list(one["tools"]) for one in view["missing"]]
+    workspace.do("undo")
+    workspace.do("undo")
+    assert view["not_owned"][-1] == "wood glue" and "wood glue" not in workspace.view()["not_owned"]
+
+
+def test_two_benches_of_the_same_kind(shelves):
+    before = shelves.view()["workshop_key"]
+    shelves.do("add_tool", {"kind": "folding workbench"})
+    shelves.do("remove_tool", {"name": "sturdy table"})
+    assert shelves.view()["workshop_key"] != before
+    toolbox = shelves._built.project.toolbox
+    assert sorted(bench.label for bench in toolbox.benches) == ["", "folding workbench 2"]
+    with pytest.raises(ValueError, match="already a tool"):  # Only benches are worth having twice.
+        shelves.do("add_tool", {"kind": "pencil"})
+
+
+def test_another_tool_takes_over_when_one_is_taken_out(shelves):
+    take_out(shelves, "folding workbench")
+    assert shelves._built.project.toolbox.bench.name == "sturdy table"
+    take_out(shelves, "clamp")
+    (missing,) = shelves.view()["missing"]
+    assert missing["tools"] == ("clamp",)
+
+
+def test_tools_that_are_not_owned_can_still_be_drawn(workspace):
+    take_out(workspace, "pencil")
+    assert "<svg" in workspace.tool_picture("pencil")
+    with pytest.raises(ValueError, match="no tool called"):
+        workspace.tool_picture("chisel")
+
+
+def test_the_whole_workshop_is_drawn(server, workspace, monkeypatch):
+    small = partial(workshop_picture, width=325, height=215)
+    monkeypatch.setattr("woodtorch_studio.workspace.workshop_picture", small)
+    status, first = ask(server, "GET", "/api/workshop-picture")
+    assert status == 200 and first.startswith(b"\x89PNG")
+    key = workspace.view()["workshop_key"]
+    workspace.do("choose_tool", {"name": "sturdy table"})
+    assert workspace.view()["workshop_key"] == key  # It looks the same, whichever is in use.
+    take_out(workspace, "drill")
+    assert workspace.view()["workshop_key"] != key
+    assert ask(server, "GET", "/api/workshop-picture")[1] != first
+
+
+def test_a_picture_can_be_asked_for_twice_at_once(workspace, monkeypatch):
+    drawn = []
+
+    def draw(tools):
+        drawn.append(len(tools))
+        time.sleep(0.2)
+        return b"picture"
+
+    monkeypatch.setattr("woodtorch_studio.workspace.workshop_picture", draw)
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(lambda _: workspace.workshop_picture(), range(4))) == [b"picture"] * 4
+    assert len(drawn) == 1
+
+
+def test_a_tool_can_not_take_the_name_of_another_kind(workspace):
+    take_out(workspace, "clamp")
+    with pytest.raises(ValueError, match="another kind of tool"):
+        workspace.do("add_tool", {"kind": "drill", "name": "clamp"})
+
+
+def test_the_workshop_is_saved_apart_from_the_design(tmp_path):
+    first = Workspace(tmp_path / "work", tmp_path / "workshop")
+    first.do("load_example")
+    take_out(first, "ruler")
+    first.do("add_tool", {"kind": "drill", "name": "Old drill", "sizes": {"length": 180}})
+    assert "tools" not in json.loads((tmp_path / "work" / "workspace.json").read_text(encoding="utf-8"))
+    # Another design uses the same workshop.
+    view = Workspace(tmp_path / "other work", tmp_path / "workshop").view()
+    assert view["design"] is None and view["not_owned"] == ["ruler"]
+    assert next(job["chosen"] for job in view["jobs"] if job["title"] == "Drilling") == "Old drill"
+    assert Workspace(tmp_path / "work", tmp_path / "workshop").view()["design"]
+
+
+def test_tools_from_an_older_version_move_to_the_workshop(tmp_path):
+    work, workshop, model = tmp_path / "work", tmp_path / "workshop", "0123456789abcdef"
+    Workspace(work, work).do("add_tool", {"kind": "drill", "name": "Old drill"})
+    tools = json.loads((work / "workshop.json").read_text(encoding="utf-8"))
+    tools["tools"][-1]["model"] = model
+    state = {**json.loads((work / "workspace.json").read_text(encoding="utf-8")), **tools}
+    (work / "workspace.json").write_text(json.dumps(state), encoding="utf-8")
+    (work / "models").mkdir()
+    (work / "models" / f"{model}.step").write_bytes((MODELS / "drill.step").read_bytes())
+    view = Workspace(work, workshop).view()
+    assert "Old drill" in [tool["name"] for job in view["jobs"] for tool in job["tools"]]
+    assert (workshop / "models" / f"{model}.step").exists() and (workshop / "workshop.json").exists()
+
+
+@pytest.mark.parametrize("text", ["{", "[]", '{"tools": []}', '{"tools": [], "chosen": {"saw": "tenon saw"}}'])
+def test_a_damaged_workshop_is_not_overwritten(tmp_path, text):
+    file = tmp_path / "workshop.json"
+    file.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="Can't read the saved work in .*workshop.json"):
+        Workspace(tmp_path)
+    assert file.read_text(encoding="utf-8") == text
+
+
+def test_the_workshop_is_saved_in_the_repo(tmp_path):
+    repo = Path(__file__).parents[2]
+    assert usual_workshop(tmp_path) == repo / "workshop"
+    assert "/workshop/" in (repo / ".gitignore").read_text(encoding="utf-8").splitlines()
 
 
 # Wood.
@@ -332,8 +472,9 @@ def test_common_wood_is_smaller_than_its_name():
 
 def test_the_shopping_list_uses_the_names_of_the_wood(shelves):
     shelves_wood(shelves)
-    page = instructions_html(shelves._built.project, shelves._built.shop_names)
-    assert "2&times; pine board</b><p><i>1x2</i></p>" in page
+    assert shelves._built.shop_names == {
+        "batten 1": "1x2", "batten 2": "1x2", "lower shelf board": "lower", "upper shelf board": "upper",
+    }
 
 
 def test_work_saved_before_there_was_a_wood_list_still_opens(shelves, tmp_path):
@@ -364,10 +505,10 @@ def test_the_page_and_its_files(server):
 
 
 def test_other_websites_are_refused(server):
-    body = {"name": "undo"}
-    assert ask(server, "POST", "/api/do", body, Origin="http://evil.example")[0] == 403
+    # Without bodies, because closing a connection with one unread can lose the answer.
+    assert ask(server, "POST", "/api/do", Origin="http://evil.example")[0] == 403
     assert ask(server, "GET", "/api/view", Host="evil.example")[0] == 403
-    assert ask(server, "POST", "/mcp", body, Origin="null")[0] == 403
+    assert ask(server, "POST", "/mcp", Origin="null")[0] == 403
     own = f"http://127.0.0.1:{server.port}"
     assert ask(server, "POST", "/api/do", {"name": "load_example"}, Origin=own)[0] == 200
 

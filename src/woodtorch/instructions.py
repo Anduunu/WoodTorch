@@ -12,7 +12,9 @@ from pathlib import Path
 
 import torch
 
-from woodtorch.guides import Card, Need, Workshop, make_cards, number, piece_item, shortened, tool_item, wood
+from woodtorch.guides import (
+    Card, Need, Workshop, make_cards, number, piece_item, shortened, tool_item, tool_key, wood,
+)
 from woodtorch.mesh import vector
 from woodtorch.project import CutStep, Project
 from woodtorch.render import WHITE, Item, Scene
@@ -132,7 +134,7 @@ def _caption(text: str) -> str:
 
 
 def _tool_icon(pictures: _Pictures, tool: Tool) -> str:
-    return pictures.icon(f"tool {tool.name}", tool_item(tool, vector(0, 0, 0)))
+    return pictures.icon(f"tool {tool.name} {tool.label}", tool_item(tool, vector(0, 0, 0)))
 
 
 def _tool_tiles(pictures: _Pictures, title: str, tools: list[Tool]) -> str:
@@ -260,10 +262,10 @@ def instructions_html(project: Project, shop_names: Mapping[str, str] | None = N
     corners = torch.cat([part.corners for part in project.parts.values()])
     width, depth, height = (corners.amax(0) - corners.amin(0)).tolist()
 
-    tools: dict[str, Tool] = {}
+    tools: dict[object, Tool] = {}
     for _, card in cards:
         for tool in card.tools:
-            tools.setdefault(tool.name, tool)
+            tools.setdefault(tool_key(tool), tool)
     everyday = [tool for tool in tools.values() if tool.everyday]
     others = [tool for tool in tools.values() if not tool.everyday]
     tool_groups = _tool_tiles(pictures, "Keep these beside you", everyday) + _tool_tiles(

@@ -20,7 +20,8 @@ through cuts), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
 touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
 and `save_instructions` (a picture-led booklet). `Room` and its shapes describe the
 space, `clashes` finds boards that pass through it or each other, and `build_project`
-makes a project from plain data. The Studio is a first version of a page for beginners.
+makes a project from plain data. `missing_tools` says what a project needs that its toolbox
+lacks. The Studio is a first version of a page for beginners.
 Not started: screws that collide, fixing to walls, and CAD export. Update this section
 as that changes.
 
@@ -41,8 +42,11 @@ needs.
 
 - **Project:** the list of cuts and joins. `build_order` moves each cut to just
   before its piece is needed.
+- **Toolbox:** the tools someone has. `None` means that they don't have one. Instructions may
+  only use what is in it.
 - **Workbench:** a tool like any other. It decides where work is done and how it is
-  held: a folding bench grips the wood, and a table needs clamps.
+  held: a folding bench grips the wood, and a table needs clamps. People may have several.
+  Each step uses the first that suits it, and two of the same height can share the work.
 
 - **Room:** one corner of a room, with thick walls that a `Space`, such as an alcove, can
   be cut into. `Box`, `Cylinder` and `Slope` are things in the way.
@@ -60,6 +64,9 @@ tools. Its tests are in `tests/studio`.
   raise `ValueError` in plain English and change nothing.
 - A `Workspace` holds one person's work and shares nothing. Keep it that way: an online
   version with sign-in is planned.
+- The Workshop tab holds the tools a person has. They are saved in `workshop.json`, apart from
+  the design, in this repo's `workshop` folder, which Git ignores. A design may be drawn
+  without the right tools, but instructions can't be made.
 - The wood list stores real sizes. Names such as 1x2 are only labels, because planed wood
   is smaller. Never work out a size from a name without letting the person correct it.
 - No AI provider is built in. The chat uses an `Assistant`, which works through MCP.
@@ -78,6 +85,9 @@ few words, one small action at a time.
 - Every operation has a `Guide` in `guides.py`, which always goes: get, prepare,
   perform, repeat, check. New operations need their own guide, or a `Method` for a
   new way of joining. Don't write steps by hand.
+- `kept` says where a tool goes in the sketch of a workshop, drawn by `workshop.py`: on the
+  "wall", on "top" of a workbench or on the "floor". Machines will go on the floor.
+- When a guide uses another tool, add it to the rules in `needs.py` too.
 - Every tool has its own CAD model, a STEP file in `src/woodtorch/models`. The
   origin is the point that does the work. For a brand's tool, subclass the general
   one and set `cad`.
@@ -142,6 +152,13 @@ Use pytest. Each geometry operation needs tests for:
 - unchanged inputs
 - gradients, using `torch.autograd.gradcheck` away from discontinuities
 - batched inputs matching the same calculation done one at a time
+
+Keep the tests quick, because they must run on slow computers. Drawing is the slow part:
+
+- `tests/conftest.py` draws every picture small. Don't turn that off.
+- Share a drawn booklet between tests with a module fixture, and check text or cards
+  instead of drawing where you can.
+- While working, run only the test files for what you changed. Run them all at the end.
 
 ## Out of scope
 

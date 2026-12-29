@@ -42,6 +42,17 @@ print(Glue().join(left, "end", right, "start").advice)
 # Add screws, or rearrange the joint so that two long-grain faces meet.
 ```
 
+It can also check a design against the tools you have:
+
+```python
+from woodtorch import Project, Toolbox, missing_tools
+
+project = Project("Shelves", Toolbox(clamp=None))  # No clamps in this workshop.
+# Add boards, cuts and joins, then:
+for missing in missing_tools(project):
+    print(missing)
+```
+
 This advice comes from workshop rules of thumb, not strength calculations.
 
 For everything WoodTorch can do so far, see
@@ -69,9 +80,14 @@ python -m woodtorch_studio
 - **Your helper:** a chat that sets up the room and designs with you.
 - **Your wood:** list what you can buy, such as 1x2s that are 1.8 m long. Designs use
   it, and you are told if one needs something else.
-- **Your tools:** choose what you own, or add your own versions with their real sizes.
+- **Workshop:** a second tab with a sketch of your own workshop: benches on the floor and hand
+  tools on the wall, all at their real size. If you have two benches, add both: your
+  instructions will use the second to hold up long boards and wide pieces. Take out what you don't
+  own, or add your own versions with their real sizes. If a design needs a tool you don't
+  have, you are told, and your helper can ask whether you could get one.
 
-Your work is saved in a `WoodTorch` folder in your home folder.
+Your work is saved in a `WoodTorch` folder in your home folder. Your tools are saved in a
+`workshop` folder in this repo, which Git ignores. Both are there when you next start.
 
 **The chat has no AI built in yet.** Instead, the Studio is an
 [MCP](https://modelcontextprotocol.io) server, so AI apps that support MCP can design
@@ -126,10 +142,11 @@ Then install the dependencies:
 python -m pip install -r requirements.txt
 ```
 
-Run the tests:
+Run the tests, or only those for what you are changing:
 
 ```
 python -m pytest
+python -m pytest tests/test_needs.py
 ```
 
 ## License

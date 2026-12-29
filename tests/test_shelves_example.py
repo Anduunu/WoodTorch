@@ -107,8 +107,11 @@ def test_a_table_needs_clamps():
     assert "clamp" in [tool.name for tool in cards[0].tools]
 
 
-def test_everyday_tools_are_listed_once_at_the_front(shelves):
-    front, *steps = unescape(instructions_html(shelves)).split('<section class="step"')
+def test_the_front_of_the_booklet(shelves):
+    """Everyday tools are listed once, and wood by what the person calls it."""
+    page = instructions_html(shelves, {"batten 1": "1x2", "batten 2": "1x2"})
+    front, *steps = unescape(page).split('<section class="step"')
+    assert "2× pine board</b><p><i>1x2</i></p>" in front
     beside_you, also_needed = front.split("Keep these beside you")[1].split("You'll also need")
     for name in ("tape measure", "pencil", "try square", "ruler"):
         assert f"<b>{name}</b>" in beside_you
