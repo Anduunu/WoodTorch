@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+import tall_shelves
 from woodtorch import (
     Board, FoldingWorkbench, Glue, Project, Screw, Table, TenonSaw, Toolbox, build_project, instructions_html,
     missing_tools, rotation,
@@ -40,6 +41,7 @@ def used_in_cards(project):
 
 @pytest.mark.parametrize("project", [
     lambda: build_project(json.loads(EXAMPLE.read_text(encoding="utf-8"))),
+    tall_shelves.build,
     lambda: block(),
     lambda: block(screw=False),
     lambda: block(glue=False),
@@ -48,8 +50,8 @@ def used_in_cards(project):
     lambda: block(width=230),  # Too wide for a try square as well.
     lambda: block(angle=70),
     lambda: block(Toolbox(square=None)),
-    lambda: block(Toolbox(bench=Table(), clamp=None, other_benches=(FoldingWorkbench(),))),
-], ids=["shelves", "both", "glue", "screws", "table", "wide", "wider", "sloping", "no square", "two benches"])
+    lambda: block(Toolbox(bench=Table(), clamp=None, other_benches=(FoldingWorkbench(),)), glue=False),
+], ids=["shelves", "tall shelves", "both", "glue", "screws", "table", "wide", "wider", "sloping", "no square", "two benches"])
 def test_the_rules_agree_with_the_instructions(project):
     project = project()
     assert tools_needed(project) == used_in_cards(project)
@@ -58,7 +60,7 @@ def test_the_rules_agree_with_the_instructions(project):
 @pytest.mark.parametrize("job, options, words", [
     ("glue", {}, "some wood glue"), ("drill", {}, "a drill"), ("screwdriver", {}, "a screwdriver"),
     ("tape", {}, "a tape measure"), ("pencil", {}, "a pencil"), ("ruler", {"angle": 70}, "a ruler"),
-    ("bench", {}, "a folding workbench or sturdy table"), ("clamp", {"width": 210}, "a clamp"),
+    ("bench", {}, "a folding workbench or sturdy table"), ("clamp", {"width": 210, "glue": False}, "a clamp"), ("clamp", {}, "a clamp"),
 ])
 def test_missing_tools_are_explained_and_stop_the_instructions(job, options, words):
     project = block(Toolbox(**{job: None}), **options)
@@ -70,7 +72,8 @@ def test_missing_tools_are_explained_and_stop_the_instructions(job, options, wor
 
 def test_tools_that_are_not_needed_can_be_missing():
     assert not missing_tools(block(Toolbox(glue=None), glue=False))
-    assert not missing_tools(block(Toolbox(drill=None, screwdriver=None, clamp=None, ruler=None), screw=False))
+    assert not missing_tools(block(Toolbox(drill=None, screwdriver=None, ruler=None), screw=False))
+    assert not missing_tools(block(Toolbox(clamp=None), glue=False))  # Only glue has to be clamped.
 
 
 def test_a_ruler_can_do_the_work_of_a_try_square():
@@ -141,5 +144,5 @@ def test_a_bench_that_grips_does_away_with_clamps():
 
 def test_owned_jobs_can_be_given():
     assert [one.job for one in missing_tools(block(), {"bench", "tape", "pencil", "square", "glue", "drill"})] == [
-        "saw", "screwdriver",
+        "saw", "clamp", "screwdriver",
     ]

@@ -50,8 +50,9 @@ _MISSING = {one.job: one for one in (
         f"Otherwise, use a try square, with only square cuts in boards up to {WIDEST_SQUARE_LINE:.0f} mm wide.",
     ),
     Missing(
-        "clamp", ("clamp",), "to hold the wood still while you saw it",
-        "Otherwise, use a folding workbench, and boards narrow enough for it to grip.",
+        "clamp", ("clamp",), "to hold the wood still while you saw it, or while glue sets",
+        "Otherwise, join the pieces with screws alone, and saw on a folding workbench, using boards "
+        "narrow enough for it to grip.",
     ),
     Missing(
         "drill", ("drill",), "to make pilot holes, which stop screws from splitting the wood",
@@ -92,7 +93,8 @@ def tools_needed(project: Project) -> set[str]:
             needed.add("clamp")
     for join in project.joins:
         for connection in join.connections:
-            needed |= {"glue"} if connection.glued else set()
+            # Wet glue is slippery, so everything glued is clamped.
+            needed |= {"glue", "clamp"} if connection.glued else set()
             needed |= {"tape", "pencil", "drill", "screwdriver"} if connection.screws else set()
     return needed
 

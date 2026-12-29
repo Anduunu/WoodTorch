@@ -47,7 +47,7 @@ def test_gradients_flow_from_sizes_to_parts():
 
 def test_the_saw_can_be_swapped():
     project = build_project(simple(), saw=TenonSaw(kerf=2))
-    assert project.cuts[0].offcut.length == 1000 - 150 - 2
+    assert project.cuts[0].sources[0].offcut.length == 1000 - 150 - 2
 
 
 @pytest.mark.parametrize("changes, message", [
@@ -57,12 +57,31 @@ def test_the_saw_can_be_swapped():
     ({"parts": [{"name": "x", "piece": "side", "position": [0, 0]}]}, "three numbers"),
     ({"parts": [{"name": "x", "piece": "side", "position": [0, 0, 0], "mirrored": True}]}, "no mirror"),
     ({"boards": [{"name": "plank", "long": 3}]}, "unknown field 'long'"),
+    ({"boards": [{"name": "plank", "length": 9, "width": 9, "thickness": 9, "count": 0}]}, "Board 1: 'count' must be a whole"),
+    ({"parts": [{"name": "x 1", "piece": "side", "position": [0, 0, 0], "repeat": {"times": 2}}]}, "The repeat: A position"),
+    ({"parts": [{"name": "x", "piece": "side", "position": [0, 0, 0], "repeat": {"times": 2, "by": [0, 0, 9]}}]}, 'end with " 1"'),
     ({"joins": [{"a": "side", "b": "side", "glue": True}]}, "Join 1"),
     ({"sizes": {"2bad": 1}}, "can't be the name"),
 ])
 def test_mistakes_say_where_they_are(changes, message):
     with pytest.raises(ValueError, match=message):
         build_project(simple(**changes))
+
+
+def test_counts_and_repeats():
+    up = {"times": 3, "by": [0, 0, "gap"]}
+    project = build_project({
+        "name": "Rack", "sizes": {"gap": 250},
+        "boards": [{"name": "plank", "length": 1000, "width": 90, "thickness": 20, "count": 3}],
+        "cuts": [{"board": "plank", "piece": "side", "length": 700, "times": 2},
+                 {"board": "plank", "piece": "slat", "length": 250, "times": 3}],
+        "mirror": {"at": 150},
+        "parts": [{"name": "left side", "piece": "side", "position": [20, 0, 0], "turns": [["y", -90]], "mirrored": True},
+                  {"name": "slat 1", "piece": "slat", "position": [20, 20, 50], "turns": [["x", 90]], "repeat": up}],
+    })
+    assert list(project.stock) == ["plank 1", "plank 2", "plank 3"]
+    assert [cut.stock for cut in project.cuts] == ["plank 1 and 2", "plank 1 to 3"]
+    assert [project.parts[f"slat {i}"].position[2].item() for i in (1, 2, 3)] == [50, 300, 550]
 
 
 def test_editing_a_plan():

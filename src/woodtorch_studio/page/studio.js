@@ -147,9 +147,9 @@ function svg(tag, options, text) {
   return element;
 }
 
-/** Handwriting on a patch of paper, as in the booklet. */
+/** Lettering on a patch of paper, as in the booklet. */
 function write(x, y, text, size = 21) {
-  const width = text.length * size * 0.46 + 8;
+  const width = text.length * size * 0.4 + 8;
   x = Math.min(Math.max(x, width / 2 + 2), camera.width - width / 2 - 2);
   y = Math.min(Math.max(y, 14), camera.height - 14);
   notes.append(

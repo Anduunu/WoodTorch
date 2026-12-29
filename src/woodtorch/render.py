@@ -396,7 +396,7 @@ def paint(
 
 
 def _write(x: float, y: float, text: str, size: float = 21) -> str:
-    """Handwriting on a patch of paper, so that no line can be mistaken for a digit."""
+    """Lettering on a patch of paper, so that no line can be mistaken for a digit."""
     width = _text_width(text, size) + 6
     return (
         f'<rect x="{x - width / 2:.1f}" y="{y - size * 0.45:.1f}" width="{width:.1f}" '
@@ -407,8 +407,8 @@ def _write(x: float, y: float, text: str, size: float = 21) -> str:
 
 
 def _text_width(text: str, size: float = 21) -> float:
-    """Roughly how wide some handwriting is."""
-    return len(text) * size * 0.46
+    """How wide some lettering is. Every letter is the same width."""
+    return len(text) * size * 0.4
 
 
 def _head(x: float, y: float, dx: float, dy: float, size: float, colour: str) -> str:
@@ -420,13 +420,17 @@ def _head(x: float, y: float, dx: float, dy: float, size: float, colour: str) ->
 
 @dataclass(frozen=True, eq=False)
 class Measure:
-    """A measurement between two points, drawn to one side of them."""
+    """A measurement between two points, drawn to one side of them.
+
+    ``avoid`` has the places of numbered marks, which mustn't hide the text.
+    """
 
     start: Tensor
     end: Tensor
     side: Tensor
     text: str
     gap: float = 20
+    avoid: Sequence[Tensor] = ()
 
     def points(self) -> list[Tensor]:
         return [self.start, self.end]
@@ -456,6 +460,12 @@ class Measure:
         tx = ax + (bx - ax) * along + gx * 0.8 * shift
         ty = ay + (by - ay) * along + gy * 0.8 * shift
         half = _text_width(self.text) / 2 + 6
+        marks = [camera.spot(point) for point in self.avoid]
+        # A mark's number is above its cross.
+        if shift and any(abs(tx - x) < half + 10 and -40 < ty - y < 18 for x, y in marks):
+            # Go past the end of the line instead.
+            dx, dy = (bx - ax) / (size or 1), (by - ay) / (size or 1)
+            tx, ty = bx + dx * (half + 6), by + dy * (half + 6)
         tx = min(max(tx, half), camera.width - half)
         return lines + _write(tx, min(max(ty, 12), camera.height - 12), self.text)
 

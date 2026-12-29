@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import groupby
 
 import torch
 
 from woodtorch._tensors import Number, require
 from woodtorch.board import Board
+from woodtorch.clamping import BAR, WIDEST, Solid, clamps_needed, find_spot, lying, shared_area
 from woodtorch.connections import Advice, Glue, Joint, Screw, combine_glue_and_screws
 from woodtorch.placement import PlacedBoard, contacts
 from woodtorch.tools import TenonSaw, Toolbox
@@ -39,16 +42,74 @@ class Mirror:
 
 
 @dataclass(frozen=True, eq=False)
-class CutStep:
-    """Cut the same piece ``times`` times. ``name`` is ``None`` for waste."""
+class Repeat:
+    """Work done on the first of a row of matching parts, then on each of the others."""
 
-    saw: TenonSaw
+    times: int
+    by: Point  # From each one to the next.
+
+    def applies_to(self, name: str) -> bool:
+        return name.endswith(" 1")
+
+    def rename(self, name: str, copy: int) -> str:
+        """Change the number at the end of a name. Shared parts keep their name."""
+        return f"{name[:-1]}{copy + 1}" if self.applies_to(name) else name
+
+    def move(self, point: Point, copy: int) -> Point:
+        return tuple(v + copy * step for v, step in zip(point, self.by))
+
+
+@dataclass(frozen=True, eq=False)
+class Source:
+    """One of the boards that a cut is made in, and how many pieces it gives."""
+
     stock: str
     board: Board
-    piece: Board
     offcut: Board  # What is left after the last of the cuts.
-    name: str | None
     times: int
+
+
+@dataclass(frozen=True, eq=False)
+class CutStep:
+    """Cut the same piece one or more times. ``name`` is ``None`` for waste."""
+
+    saw: TenonSaw
+    sources: tuple[Source, ...]  # In the order they are used.
+    piece: Board
+    name: str | None
+
+    @property
+    def board(self) -> Board:
+        """The first board to cut."""
+        return self.sources[0].board
+
+    @property
+    def times(self) -> int:
+        return sum(source.times for source in self.sources)
+
+    @property
+    def stock(self) -> str:
+        """The names of the boards, such as "shelf board 1 to 5"."""
+        return name_together([source.stock for source in self.sources])
+
+
+def name_together(names: Sequence[str]) -> str:
+    """Shorten names that differ only by a number: "plank 1 to 3" or "plank 1 and 4"."""
+    if len(names) < 2:
+        return "".join(names)
+    found = [re.fullmatch(r"(.+) (\d+)", name) for name in names]
+    if not all(found) or len({one[1] for one in found}) > 1:
+        return f"{', '.join(names[:-1])} and {names[-1]}"
+    numbers = sorted(int(one[2]) for one in found)
+    runs = [
+        [number for _, number in run]
+        for _, run in groupby(enumerate(numbers), key=lambda pair: pair[1] - pair[0])
+    ]
+    words = []
+    for run in runs:
+        words += [f"{run[0]} to {run[-1]}"] if len(run) > 2 else [str(number) for number in run]
+    listed = f"{', '.join(words[:-1])} and {words[-1]}" if len(words) > 1 else words[0]
+    return f"{found[0][1]} {listed}"
 
 
 @dataclass(frozen=True, eq=False)
@@ -73,24 +134,51 @@ class Connection:
 class JoinStep:
     """Join a part to one or more others at once.
 
-    ``sides`` has one group of connections, or two in a mirrored block.
+    ``rounds`` has one entry, or one for each copy in a repeated block. Each has one
+    group of connections, or two in a mirrored block.
     """
 
-    sides: tuple[tuple[Connection, ...], ...]
+    rounds: tuple[tuple[tuple[Connection, ...], ...], ...]
     mirror: Mirror | None
+    repeat: Repeat | None
     note: str
     section: str
 
     @property
     def connections(self) -> tuple[Connection, ...]:
-        return tuple(connection for side in self.sides for connection in side)
+        return tuple(c for sides in self.rounds for side in sides for c in side)
+
+    @property
+    def rows(self) -> list[list[tuple[Connection, ...]]]:
+        """The groups of connections made at the same time, in the order they are made.
+
+        There is one row, or two if the sides of a mirrored block are done separately.
+        Sides that share the top part, such as a shelf, are done at once.
+        """
+        together = all(c.a == sides[0][0].a for sides in self.rounds for side in sides for c in side)
+        if together:
+            return [[sum(sides, ()) for sides in self.rounds]]
+        return [list(row) for row in zip(*self.rounds)]
+
+
+def held_together(names: Sequence[str], links: Sequence[tuple[str, str]]) -> set[str]:
+    """These parts and everything already fixed to them."""
+    found, waiting = set(), list(names)
+    while waiting:
+        name = waiting.pop()
+        if name in found:
+            continue
+        found.add(name)
+        waiting += [b if name == a else a for a, b in links if name in (a, b)]
+    return found
 
 
 class Project:
     """A list of steps.
 
     Record joins in the order you would do them. Cuts can be recorded at any time:
-    ``build_order`` moves each one to just before its piece is needed.
+    ``build_order`` moves each one to just before its piece is needed. Matching pieces
+    recorded as one cut, with ``times``, are all cut together.
 
     Seen from the front, x runs from left to right, y from front to back and z
     upwards.
@@ -104,53 +192,102 @@ class Project:
         self.steps: list[CutStep | JoinStep] = []
         self._stock_of: dict[Board, str] = {}
         self._mirror: Mirror | None = None
+        self._repeat: Repeat | None = None
         self._section = ""
 
     def section(self, title: str) -> None:
         """Start a new part of the build, such as "Make the frames"."""
         self._section = title
 
-    def add_stock(self, name: str, board: Board) -> Board:
-        """Add a board to the shopping list and return it."""
-        if name in self.stock:
-            raise ValueError(f"There is already a board called {name!r}")
-        self.stock[name] = board
-        self._stock_of[board] = name
-        return board
+    def add_stock(self, name: str, board: Board, count: int | None = None) -> Board | list[Board]:
+        """Add a board to the shopping list and return it.
+
+        With ``count``, add that many alike, called "``name`` 1", "``name`` 2" and so on,
+        and return a list. Give the whole list to ``cut``, which works out which to use.
+        """
+        if count is None:
+            names, boards = [name], [board]
+        else:
+            if count < 1:
+                raise ValueError("There must be at least one board")
+            names = [f"{name} {i + 1}" for i in range(count)]
+            boards = [
+                Board(
+                    board.length, board.width, board.thickness, board.wood,
+                    start_angle=board.start_angle, end_angle=board.end_angle,
+                )
+                for _ in names
+            ]
+        for one in names:
+            if one in self.stock:
+                raise ValueError(f"There is already a board called {one!r}")
+        for one, new in zip(names, boards):
+            self.stock[one] = new
+            self._stock_of[new] = one
+        return board if count is None else boards
 
     def cut(
         self,
         saw: TenonSaw,
-        board: Board,
+        board: Board | Sequence[Board],
         at: Number,
         angle: Number = 90.0,
         *,
         name: str | None,
         times: int = 1,
-    ) -> tuple[Board, Board]:
+    ) -> tuple[Board, Board | list[Board]]:
         """Cut one or more identical pieces and return ``(piece, offcut)``.
 
-        Use ``name=None`` to trim off waste.
+        Give a list of boards to cut pieces from each in turn, starting the next when one
+        is too short. What is left of them all is then returned as a list, in the same
+        order. Use ``name=None`` to trim off waste, which is done to every board in a list.
         """
-        if board not in self._stock_of:
+        boards = [board] if isinstance(board, Board) else list(board)
+        if not boards or any(one not in self._stock_of for one in boards):
             raise ValueError("Add this board with add_stock before cutting it")
         if times < 1:
             raise ValueError("A cut must be made at least once")
         if name is not None and any(step.name == name for step in self.cuts):
             raise ValueError(f"There is already a piece called {name!r}")
-        stock = self._stock_of[board]
-        piece, offcut = saw.cut(board, at, angle)
-        if times > 1:
+        for one in boards[1:]:
+            if one.wood.name != boards[0].wood.name:
+                raise ValueError("Pieces cut together must come from boards of the same wood")
+            for size in ("width", "thickness"):
+                require(
+                    torch.isclose(getattr(one, size), getattr(boards[0], size)),
+                    f"Pieces cut together must come from boards of the same {size}",
+                )
+        pieces: list[Board] = []
+        sources: list[Source] = []
+        left = list(boards)
+        wanted = times * len(boards) if name is None else times
+        for index, one in enumerate(boards):
+            before = len(pieces)
+            while len(pieces) < (before + times if name is None else times):
+                try:
+                    piece, left[index] = saw.cut(left[index], at, angle)
+                except ValueError:
+                    if not pieces and one is boards[-1]:
+                        raise  # Not even one can be cut.
+                    break
+                pieces.append(piece)
+            if len(pieces) > before:
+                sources.append(Source(self._stock_of[one], one, left[index], len(pieces) - before))
+        if len(pieces) < wanted:
+            raise ValueError(
+                f"There is only enough wood for {len(pieces)} of these {wanted} pieces. Use another "
+                "board, or a longer one. The saw also turns a little of the wood into sawdust"
+            )
+        for other in pieces[1:]:
             require(
-                torch.isclose(piece.start_angle, piece.end_angle),
+                torch.isclose(other.start_angle, pieces[0].start_angle),
                 "Repeated pieces would differ, because the board's end is at another angle. "
                 "Trim the end to the same angle first",
             )
-        for _ in range(times - 1):
-            _, offcut = saw.cut(offcut, at, angle)
-        self._stock_of[offcut] = stock
-        self.steps.append(CutStep(saw, stock, board, piece, offcut, name, times))
-        return piece, offcut
+        for source in sources:
+            self._stock_of[source.offcut] = source.stock
+        self.steps.append(CutStep(saw, tuple(sources), pieces[0], name))
+        return pieces[0], left[0] if isinstance(board, Board) else left
 
     @contextmanager
     def mirrored(
@@ -171,6 +308,29 @@ class Project:
         finally:
             self._mirror = None
 
+    @contextmanager
+    def repeated(self, times: int, *, by: Point) -> Iterator[None]:
+        """Repeat everything in this block for a row of matching parts, such as shelves.
+
+        Record the first one, with a name ending in " 1". The others are called "shelf 2",
+        "shelf 3" and so on. Each is moved by ``by``, which is x, y and z, from the one
+        before. They are joined in that order, so go upwards to leave room for the tools.
+
+        This can be used with ``mirrored``, in either order. The other side is then a
+        mirror image of the whole row.
+        """
+        if self._repeat is not None:
+            raise ValueError("Repeated blocks can't be placed inside each other")
+        if times < 1:
+            raise ValueError("A block must be done at least once")
+        if len(by) != 3:
+            raise ValueError("Say how far each one is from the last with three numbers: x, y and z")
+        self._repeat = Repeat(times, tuple(by)) if times > 1 else None
+        try:
+            yield
+        finally:
+            self._repeat = None
+
     def place(
         self,
         name: str,
@@ -180,11 +340,18 @@ class Project:
     ) -> None:
         """Say where a part goes in the finished piece."""
         new = {name: PlacedBoard(board, position, rotation)}
-        mirror = self._mirror
+        mirror, repeat = self._mirror, self._repeat
+        if repeat is not None:
+            if not repeat.applies_to(name):
+                raise ValueError('Names in this repeated block must end with " 1", such as "shelf 1"')
+            first = new[name]
+            for copy in range(1, repeat.times):
+                new[repeat.rename(name, copy)] = first.moved(repeat.move((0.0, 0.0, 0.0), copy))
         if mirror is not None:
             if not mirror.applies_to(name):
                 raise ValueError(f"Names in this mirrored block must start with {mirror.side!r}")
-            new[mirror.rename(name)] = new[name].mirrored(mirror.axis, mirror.at)
+            for one, part in list(new.items()):
+                new[mirror.rename(one)] = part.mirrored(mirror.axis, mirror.at)
         for part in new:
             if part in self.parts:
                 raise ValueError(f"There is already a part called {part!r}")
@@ -205,6 +372,9 @@ class Project:
         Screws go through ``a`` into ``b`` at each point in ``at``. Give a list for
         either ``a`` or ``b`` to join one part to several others in the same step.
         Glue needs this, because it can't be spread between parts already in place.
+
+        Every glued joint must be clamped, because the parts slide on wet glue. So a clamp
+        must be able to reach it, or this raises ``ValueError``.
         """
         tops, unders = ([x] if isinstance(x, str) else list(x) for x in (a, b))
         if not tops or not unders or min(len(tops), len(unders)) != 1:
@@ -213,18 +383,31 @@ class Project:
             raise ValueError("Give both a screw and the points where screws go, or neither")
         if glue is None and screw is None:
             raise ValueError("Choose glue, screws or both")
-        mirror = self._mirror
-        sides = [self._connect_all(tops, unders, glue, screw, at)]
-        if mirror is not None:
-            if not any(mirror.applies_to(name) for name in (*tops, *unders)):
-                raise ValueError(f"Neither part is on the {mirror.side} side, so nothing is mirrored")
-            twins = ([mirror.rename(name) for name in names] for names in (tops, unders))
-            points = [mirror.reflect(point) for point in at]
-            sides.append(self._connect_all(*twins, glue, screw, points))
+        mirror, repeat = self._mirror, self._repeat
+        if mirror is not None and not any(mirror.applies_to(name) for name in (*tops, *unders)):
+            raise ValueError(f"Neither part is on the {mirror.side} side, so nothing is mirrored")
+        if repeat is not None and not any(repeat.applies_to(name) for name in (*tops, *unders)):
+            raise ValueError('Neither part has a name ending with " 1", so nothing is repeated')
+        rounds: list[tuple[tuple[Connection, ...], ...]] = []
+        links = [(c.a, c.b) for step in self.joins for c in step.connections]
+        for copy in range(1 if repeat is None else repeat.times):
+            names, points = (tops, unders), at
+            if repeat is not None:
+                names = [[repeat.rename(name, copy) for name in group] for group in names]
+                points = [repeat.move(point, copy) for point in at]
+            sides = [self._connect_all(*names, glue, screw, points)]
+            if mirror is not None:
+                names = [[mirror.rename(name) for name in group] for group in names]
+                sides.append(self._connect_all(*names, glue, screw, [mirror.reflect(p) for p in points]))
+            if glue is not None:
+                for side in sides:
+                    self._check_glue_can_be_spread(side, links)
+            links += [(c.a, c.b) for side in sides for c in side]
+            rounds.append(tuple(sides))
+        step = JoinStep(tuple(rounds), mirror, repeat, note, self._section)
         if glue is not None:
-            for side in sides:
-                self._check_glue_can_be_spread(side)
-        self.steps.append(JoinStep(tuple(sides), mirror, note, self._section))
+            self._check_clamps_can_reach(step)
+        self.steps.append(step)
 
     def _connect_all(self, tops, unders, glue, screw, points) -> tuple[Connection, ...]:
         pairs = [(a, b) for a in tops for b in unders]
@@ -248,22 +431,49 @@ class Project:
             for (a, b), own in chosen.items()
         )
 
-    def _check_glue_can_be_spread(self, side: tuple[Connection, ...]) -> None:
-        """Glue needs a loose part, so that the faces can be reached."""
-        links = [(c.a, c.b) for step in self.joins for c in step.connections]
+    @staticmethod
+    def _check_glue_can_be_spread(side: tuple[Connection, ...], links: list[tuple[str, str]]) -> None:
+        """Glue needs a loose part, so that the faces can be reached. ``links`` are already made."""
         for connection in side:
-            found, waiting = set(), [connection.a]
-            while waiting:
-                name = waiting.pop()
-                found.add(name)
-                waiting += [y for x, y in links if x == name and y not in found]
-                waiting += [x for x, y in links if y == name and x not in found]
-            if connection.b in found:
+            if connection.b in held_together([connection.a], links):
                 raise ValueError(
                     f"{connection.a!r} and {connection.b!r} are already held in place, so glue "
                     "can't be spread between them. Join them in the same step as the parts that "
                     "hold them, by giving a list"
                 )
+
+    def _check_clamps_can_reach(self, step: JoinStep) -> None:
+        """Everything held by glue must be clamped until it sets."""
+        links = [(c.a, c.b) for earlier in self.joins for c in earlier.connections]
+        for group in (group for row in step.rows for group in row):
+            names = sorted(held_together([n for c in group for n in (c.a, c.b)], links))
+            links += [(c.a, c.b) for c in group]
+            joints = [c.joints[0] for c in group]
+            faces = [part.faces[face] for joint in joints for part, face in zip(joint.parts, joint.faces)]
+            # A batch has a row for each design, and a clamp must reach in every one.
+            shapes = [self.parts[name].corners for name in names] + [face.corners for face in faces]
+            shapes += [-faces[0].normal.unsqueeze(-2)]
+            batch = torch.broadcast_shapes(*(shape.shape[:-2] for shape in shapes))
+            rows = [shape.detach().double().expand(*batch, -1, -1).reshape(-1, *shape.shape[-2:]) for shape in shapes]
+            for one in zip(*rows):
+                turned = lying(one[-1][0]).mT
+                corners = {name: shape @ turned for name, shape in zip(names, one)}
+                meeting = [shape @ turned for shape in one[len(names) : -1]]
+                solids = [Solid.around(shape) for shape in corners.values()]
+                reached = [
+                    find_spot(
+                        shared_area(meeting[2 * i], meeting[2 * i + 1]), corners[c.a][:, 2].max().item(),
+                        corners[c.b][:, 2].min().item(), solids, any_will_do=True,
+                    ) is not None
+                    for i, c in enumerate(group)
+                ]
+                if sum(reached) < clamps_needed(len(group)):
+                    missed = group[reached.index(False)]
+                    raise ValueError(
+                        f"A clamp can't reach the glued joint between {missed.a!r} and {missed.b!r}. Glue is slippery "
+                        f"until it sets, so it must be clamped. Join them within about {BAR:.0f} mm of an edge, where "
+                        f"the wood is less than {WIDEST:.0f} mm thick in all and nothing is in the way, or use only screws"
+                    )
 
     def _connect(self, a, b, glue, screw, points) -> Connection:
         for name in (a, b):
@@ -297,19 +507,21 @@ class Project:
     def build_order(self) -> list[tuple[str, CutStep | JoinStep]]:
         """Every step with its section, cutting each piece only when it is needed.
 
-        Boards are cut from one end to the other, so needing a piece also brings
-        forward any earlier cuts in the same board.
+        Matching pieces are the exception: a cut is never split up, so needing one of
+        them brings forward them all. Boards are cut from one end to the other, so needing
+        a piece also brings forward any earlier cuts in the same boards.
         """
         cut_that_made = {step.piece: step for step in self.cuts}
-        cut_that_left = {step.offcut: step for step in self.cuts}
+        cut_that_left = {source.offcut: step for step in self.cuts for source in step.sources}
         order: list[tuple[str, CutStep | JoinStep]] = []
         done: set[CutStep] = set()
 
         def need(cut: CutStep, section: str) -> None:
             if cut in done:
                 return
-            if cut.board in cut_that_left:
-                need(cut_that_left[cut.board], section)
+            for source in cut.sources:
+                if source.board in cut_that_left:
+                    need(cut_that_left[source.board], section)
             done.add(cut)
             order.append((section, cut))
 
@@ -321,6 +533,28 @@ class Project:
                         need(cut_that_made[board], join.section)
             order.append((join.section, join))
         return order
+
+    def tips(self) -> list[str]:
+        """Ways to make the project simpler. None of them has to be followed."""
+        tips = []
+        alike: dict[tuple, list[str]] = {}
+        for step in self.cuts:
+            if step.name is not None:
+                piece = step.piece
+                sizes = (piece.length, piece.width, piece.thickness, piece.start_angle, piece.end_angle)
+                key = piece.wood.name, *(str(size.detach().round(decimals=1).tolist()) for size in sizes)
+                alike.setdefault(key, []).append(step.name)
+        for names in alike.values():
+            if len(names) > 1:
+                tips.append(
+                    f"{name_together(names)} are the same size but are cut separately, which makes the "
+                    "instructions longer. Make them with one cut, repeated, so that they are all cut at once."
+                )
+        cut = {source.stock for step in self.cuts for source in step.sources}
+        spare = [name for name in self.stock if name not in cut]
+        if spare and cut:
+            tips.append(f"Nothing is cut from {name_together(spare)}, so there is no need to buy so much wood.")
+        return tips
 
     def check(self) -> None:
         """Raise ``ValueError`` if pieces are missing, spare or never joined."""
