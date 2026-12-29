@@ -47,6 +47,9 @@ function make(tag, options = {}, ...children) {
 
 let messageTimer = 0;
 function tell(text) {
+  // An open box covers the rest of the page, so the message has to be inside it.
+  const front = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body;
+  if ($("message").parentElement !== front) front.prepend($("message"));
   $("message").textContent = text;
   $("message").hidden = !text;
   clearTimeout(messageTimer);
@@ -679,9 +682,11 @@ function thingDetails(box) {
 
 const nameOf = (key) => key.slice(key.indexOf(":") + 1);
 const supply = (key) => (key.startsWith("wood:") ? view.materials : key.startsWith("screws:") ? view.screws : []).find((s) => s.name === nameOf(key));
+const toolCalled = (name) => view.jobs.flatMap((job) => job.tools).find((tool) => tool.name === name);
 /** What to write beside something, with how many there are. */
 function called(item) {
-  const have = supply(item.name)?.have;
+  const clamps = item.name.startsWith("tool:") && toolCalled(item.label)?.have;
+  const have = supply(item.name)?.have || (clamps > 1 ? clamps : 0);
   return item.to_buy ? `${item.label} (to buy)` : have ? `${item.label} (you have ${have})` : words(item.label);
 }
 
@@ -710,12 +715,13 @@ function toolDetails(box, name) {
     ...(tool.name !== tool.kind ? [make("p", { className: "size" }, words(tool.kind))] : []),
     ...tool.sizes.map((size) => make("p", { className: "size" }, `${size.text}: ${exact(size.value)} mm`)),
     make("p", {}, tool.use),
+    job.counted ? field("How many you have", tool.have, (value) => act("set_amount", { name, have: value }), "") : "",
     ...(tool.safety ? [make("p", { className: "safe" }, tool.safety)] : []),
     make("div", { className: "row" },
       job.tools.length > 1
         ? make("button", { ariaPressed: String(first), onclick: () => act("choose_tool", { name }) }, job.uses_all ? (first ? "Used first" : "Use first") : first ? "Using this one" : "Use this one")
         : null,
-      job.uses_all && name === tool.kind ? make("button", { onclick: () => act("add_tool", { kind: tool.kind }) }, "I have another") : null,
+      job.several && name === tool.kind ? make("button", { onclick: () => act("add_tool", { kind: tool.kind }) }, "I have another") : null,
       make("button", { onclick: () => act("remove_tool", { name }) }, "Take out")),
   );
 }
@@ -886,11 +892,11 @@ function showThings() {
   );
 }
 
-const some = (tool) => tool === "wood glue" ? "some" : "a";
+const some = (tool) => tool === "wood glue" ? "some" : tool.startsWith("F-") ? "an" : "a";
 /** A message for each tool that the design needs but the workshop doesn't have. */
 const missingTools = () => view.missing.map(({ text, tools }) => make("div", { className: "warn" },
   make("b", {}, "Missing tool: "), text,
-  make("div", { className: "row" }, ...tools.map((kind) => make("button", { onclick: () => act("add_tool", { kind }) }, `I have ${some(kind)} ${kind}`))),
+  make("div", { className: "row" }, ...tools.map((kind) => haveTool(kind))),
 ));
 
 function showProblems() {
@@ -912,6 +918,13 @@ function showBooklet() {
   if (state === "failed" && current) tell(message);
 }
 
+/** A button to say that they have a tool, or another of one that is in the workshop. */
+function haveTool(kind, className = "") {
+  const owned = toolCalled(kind);
+  return make("button", { className, onclick: () => owned?.have ? act("set_amount", { name: kind, have: owned.have + 1 }) : act("add_tool", { kind }) },
+    `I have ${owned ? "another" : some(kind)} ${kind}`);
+}
+
 /** Load pictures of wood and tools one at a time, because browsers allow only a few requests at once and
  * clicks shouldn't have to wait for drawings. */
 let pictures = [];
@@ -926,26 +939,227 @@ async function loadPictures() {
 }
 
 const toolPicture = (name) => `/api/tool-picture?name=${encodeURIComponent(name)}`;
-let workshopShown = "";
 function showWorkshop() {
   const link = document.querySelector('.tabs a[href="#workshop"]');
   link.replaceChildren("Workshop", ...(view.missing.length ? [make("span", { className: "count", title: "Tools your design needs" }, String(view.missing.length))] : []));
-  // Leave these alone unless they change, so that pictures don't flicker.
-  const now = JSON.stringify(view.not_owned);
-  if (now === workshopShown) return;
-  workshopShown = now;
   $("saved-in").textContent = view.workshop_file;
-  $("more-tip").textContent = view.not_owned.length
-    ? "Your designs and instructions use only what is in your workshop."
-    : "You have one of everything that WoodTorch knows about. Take out anything you don't own, because your designs and instructions use only what is here.";
-  $("more-tools").replaceChildren(...view.not_owned.map((kind) => make("div", { className: "tool spare" },
-    make("h3", {}, words(kind)),
-    make("img", { "data-src": toolPicture(kind), alt: "", width: 270, height: 180 }),
-    make("p", {}, view.kinds.find((k) => k.name === kind).use),
-    make("div", { className: "row" }, make("button", { ariaLabel: `I have ${some(kind)} ${kind}`, onclick: () => act("add_tool", { kind }) }, "+ I have this")),
-  )));
+  showPickers();
+}
+
+// Choosing tools, wood and screws, from cards in sections.
+
+/** Add a section of cards to a box, and a link to it. */
+function addSection(box, title, about, ...cards) {
+  const list = box.querySelector(".list"), grid = make("div", { className: "tools" }, ...cards);
+  const section = make("section", { ariaLabel: title }, make("h3", {}, title), make("p", { className: "tips" }, about), grid);
+  const link = make("button", { onclick: () => list.scrollTo({ top: section.offsetTop, behavior: "smooth" }) }, title, make("i"));
+  list.append(section);
+  box.querySelector("nav").append(link);
+  return { grid, link };
+}
+
+/** Mark the section that is on show. */
+function showSection(box) {
+  const list = box.querySelector(".list"), links = [...box.querySelector("nav").children];
+  const atEnd = list.scrollTop + list.clientHeight > list.scrollHeight - 4 && list.scrollTop > 0;
+  const now = atEnd ? links.length - 1 : [...list.children].findLastIndex((section) => section.offsetTop <= list.scrollTop + 60);
+  links.forEach((link, i) => i === Math.max(0, now) ? link.setAttribute("aria-current", "true") : link.removeAttribute("aria-current"));
+}
+
+function openPicker(name, layOut) {
+  const box = $(`${name}-box`);
+  if (!box.querySelector(".list").childElementCount) {
+    layOut(box); // Only once, so that pictures don't flicker when something changes.
+    box.querySelector(".list").addEventListener("scroll", () => showSection(box));
+    box.querySelector("[data-close]").addEventListener("click", () => box.close());
+  }
+  box.showModal();
+  showPickers();
+  showSection(box);
+}
+
+/** Bring whichever box is open up to date. */
+function showPickers() {
+  const focused = document.activeElement?.dataset?.does;
+  if ($("tools-box").open) showTools();
+  for (const name of ["wood", "screws"]) if ($(`${name}-box`).open) showSupplies(name);
+  // Buttons are made again, so remember which one had the keyboard.
+  if (focused && document.activeElement?.dataset?.does !== focused) document.querySelector(`[data-does="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+}
+
+// Each change can take a second or two, so show it at once and let people carry on choosing.
+const changing = new Set();
+const amounts = new Map(); // How many of something the person has just said they have, by its name.
+let lastChange = Promise.resolve();
+function changeLater(does, name, args) {
+  if (changing.has(does)) return;
+  changing.add(does);
+  showPickers();
+  lastChange = lastChange.then(() => act(name, args)).finally(() => { changing.delete(does); showPickers(); });
+  return lastChange;
+}
+function setAmount(name, have) {
+  amounts.set(name, have);
+  showPickers();
+  lastChange = lastChange.then(async () => {
+    const now = amounts.get(name);
+    if (now === undefined) return; // Several quick clicks are one change.
+    await act("set_amount", { name, have: now });
+    if (amounts.get(name) === now) amounts.delete(name);
+    showPickers();
+  });
+}
+const amountOf = (entry) => amounts.get(entry.name) ?? entry.have;
+
+/** Buttons and a box for how many of something there are. */
+function stepper(entry, least = 0) {
+  const have = amountOf(entry), does = (what) => `${what} ${entry.name}`;
+  const input = make("input", { type: "number", min: least, step: 1, defaultValue: String(have), ariaLabel: `How many ${entry.name} you have`, "data-does": does("count") });
+  input.addEventListener("change", () => {
+    const count = input.valueAsNumber;
+    if (!Number.isInteger(count) || count < least) { input.value = input.defaultValue; return; }
+    input.defaultValue = input.value;
+    setAmount(entry.name, count);
+  });
+  return make("div", { className: "stepper" }, make("span", {}, "You have"),
+    make("button", { disabled: have <= least, ariaLabel: `One fewer ${entry.name}`, "data-does": does("fewer"), onclick: () => setAmount(entry.name, have - 1) }, "−"),
+    input,
+    make("button", { ariaLabel: `One more ${entry.name}`, "data-does": does("more"), onclick: () => setAmount(entry.name, have + 1) }, "+"));
+}
+/** Whether someone is part of the way through typing here, so that it must be left alone. */
+const typingIn = (element) => {
+  const input = document.activeElement;
+  return element.contains(input) && input.matches("input") && input.value !== input.defaultValue;
+};
+
+const cards = new Map(); // The part of each tool's card that changes, by its kind.
+function card(title, picture, about) {
+  const state = make("div", { className: "state" });
+  const whole = make("div", { className: "tool", role: "group", ariaLabel: title },
+    make("h3", {}, title), make("img", { "data-src": picture, alt: "", width: 270, height: 180 }), make("p", {}, about), state);
+  return { card: whole, state };
+}
+function layOutTools(box) {
+  for (const { title, about, kinds } of view.sections) addSection(box, title, about, ...kinds.map((kind) => {
+    cards.set(kind, card(words(kind), toolPicture(kind), view.kinds.find((k) => k.name === kind).use));
+    return cards.get(kind).card;
+  }));
   loadPictures();
 }
+
+function showTools() {
+  const tools = view.jobs.flatMap((job) => job.tools);
+  for (const [kind, { card, state }] of cards) {
+    const job = view.jobs.find((one) => one.kinds.includes(kind)), mine = tools.filter((tool) => tool.kind === kind), usual = mine.find((tool) => tool.name === kind);
+    const owned = Boolean(usual) !== changing.has(`have ${kind}`), needed = view.missing.find((one) => one.tools.includes(kind));
+    const button = (what, text, name, args, options = {}) => {
+      const does = `${what} ${kind}`;
+      return make("button", { ...options, "data-does": does, ariaBusy: String(changing.has(does)), onclick: () => changeLater(does, name, args) }, text);
+    };
+    card.classList.toggle("owned", owned || mine.some((tool) => tool.name !== kind));
+    if (typingIn(state)) continue;
+    state.replaceChildren(
+      ...(needed ? [make("p", { className: "needed" }, mine.length && job.counted ? "Your design needs another clamp" : needed.tools.length > 1 ? "Your design needs one of these" : "Your design needs this")] : []),
+      ...mine.filter((tool) => tool.name !== kind).flatMap((tool) => [
+        make("p", { className: "own" }, tool.name,
+          make("button", { ariaLabel: `Take out ${tool.name}`, onclick: () => changeLater(`out ${tool.name}`, "remove_tool", { name: tool.name }) }, "Take out")),
+        ...(job.counted ? [stepper(tool, 1)] : []),
+      ]),
+      ...(job.uses_all && job.tools.length > 1 && mine.some((tool) => tool.name === job.chosen) ? [make("p", {}, make("b", {}, "Used first, wherever it fits"))] : []),
+      ...(job.counted && owned && usual ? [stepper(usual, 1)] : []),
+      make("div", { className: "row" },
+        button("have", owned ? "✓ I have this" : "+ I have this", owned ? "remove_tool" : "add_tool", owned ? { name: kind } : { kind },
+          { className: "have", ariaPressed: String(owned), title: owned ? "Choose this again to take it out" : "" }),
+        owned && job.several ? button("another", "+ Another", "add_tool", { kind }) : null,
+        owned && job.uses_all && job.chosen !== kind ? button("first", "Use first", "choose_tool", { name: kind }) : null,
+        make("button", { className: "plain", "data-does": `own ${kind}`, onclick: () => describeTool(kind) }, "My own version…")),
+    );
+  }
+  view.sections.forEach(({ kinds }, i) => {
+    const link = $("tools-box").querySelector("nav").children[i], count = tools.filter((tool) => kinds.includes(tool.kind)).length;
+    const needs = view.missing.some((one) => one.tools.some((kind) => kinds.includes(kind)));
+    link.classList.toggle("needs", needs);
+    link.lastChild.textContent = needs ? "needed" : count || "";
+  });
+}
+$("choose-tools").addEventListener("click", () => openPicker("tools", layOutTools));
+
+// Wood and screws. What someone has comes first, then common sizes to add.
+
+const pictureOf = (entry) => entry.diameter
+  ? `/api/screw-picture?${new URLSearchParams({ length: entry.length, diameter: entry.diameter })}`
+  : `/api/wood-picture?${new URLSearchParams({ length: entry.length, width: entry.width, thickness: entry.thickness, wood: entry.wood })}`;
+const sizeOf = (entry) => entry.diameter ? `${exact(entry.diameter)} mm thick and ${exact(entry.length)} mm long`
+  : `${words(entry.wood)}, ${exact(entry.length)} × ${exact(entry.width)} × ${exact(entry.thickness)} mm`;
+const mine = { wood: new Map(), screws: new Map() }; // The cards for what they have, by name and size.
+const shelf = {}; // The section with those cards, for wood and for screws.
+const suppliesOf = (sort) => sort === "wood" ? view.materials : view.screws;
+
+function layOutSupplies(sort, box, about, describe) {
+  shelf[sort] = addSection(box, sort === "wood" ? "Your wood" : "Your screws", about);
+  shelf[sort].other = make("button", { className: "tool other", onclick: describe }, make("b", {}, "+ Another size…"), make("span", {}, "Type in the size of yours."));
+}
+function layOutWood(box) {
+  layOutSupplies("wood", box, "One card for each size. If you have none of it yet, it is one to buy.", () => describeWood());
+  const thin = view.common_wood.filter((wood) => wood.name.startsWith("1x")), thick = view.common_wood.filter((wood) => !thin.includes(wood));
+  const about = "These are real sizes in the US. Wood is sold by its size before planing, so a 1x2 isn't really 1 by 2 inches.";
+  for (const [title, woods] of [["Add thin boards", thin], ["Add thick boards", thick]]) addSection(box, title, about, ...woods.map((wood) => {
+    const one = card(wood.name, pictureOf({ ...wood, length: 1800, wood: "pine" }), `${exact(wood.width)} mm wide and ${exact(wood.thickness)} mm thick`);
+    one.state.append(make("div", { className: "row" }, make("button", { ariaLabel: `Add ${wood.name}`, onclick: () => describeWood(wood) }, "+ Add…")));
+    return one.card;
+  }));
+}
+const commonScrews = []; // Each card for a size that can be added.
+function layOutScrews(box) {
+  layOutSupplies("screws", box, "One card for each size. If you have none yet, they are ones to buy.", () => describeScrews());
+  addSection(box, "Add common sizes", "Thicker screws hold bigger pieces, but split thin ones more easily.", ...view.common_screws.map((screw) => {
+    const one = card(`${exact(screw.diameter)} × ${exact(screw.length)} mm`, pictureOf(screw), sizeOf(screw));
+    commonScrews.push({ ...one, screw });
+    return one.card;
+  }));
+}
+
+function showSupplies(sort) {
+  const entries = suppliesOf(sort), { grid, link, other } = shelf[sort], known = mine[sort];
+  const now = entries.map((entry) => {
+    const key = `${entry.name} ${pictureOf(entry)}`;
+    if (!known.has(key)) known.set(key, card(entry.name, pictureOf(entry), sizeOf(entry)));
+    const one = known.get(key), have = amountOf(entry), uses = view.uses[entry.name] || 0, does = `out ${entry.name}`;
+    one.card.classList.toggle("owned", have > 0);
+    one.card.dataset.name = entry.name;
+    if (!typingIn(one.state)) one.state.replaceChildren(
+      make("p", { className: uses > have ? "needed" : "" }, uses ? `Your design uses ${uses}, ${uses > have ? `so buy ${uses - have}` : "and you have enough"}.` : have ? "Your design doesn't use this." : "To buy, if a design needs it."),
+      stepper(entry),
+      make("div", { className: "row" }, make("button", { className: "plain", ariaLabel: `Take out ${entry.name}`, ariaBusy: String(changing.has(does)), "data-does": does, onclick: () => changeLater(does, "remove_material", { name: entry.name }) }, "Take out")),
+    );
+    return one.card;
+  });
+  // Moving a card would lose the keyboard's place, so only do it when they change.
+  if ([...now, other].some((one, i) => grid.children[i] !== one) || grid.children.length !== now.length + 1) {
+    grid.replaceChildren(...now, other);
+    loadPictures();
+  }
+  link.lastChild.textContent = entries.length || "";
+  if (sort === "screws") for (const { state, screw } of commonScrews) {
+    const added = entries.some((one) => one.diameter === screw.diameter && one.length === screw.length), does = `add ${screw.diameter} ${screw.length}`;
+    state.replaceChildren(make("div", { className: "row" }, make("button", {
+      disabled: added, ariaBusy: String(changing.has(does)), ariaLabel: `Add ${exact(screw.diameter)} by ${exact(screw.length)} mm screws`, "data-does": does,
+      onclick: async () => { await changeLater(does, "add_screws", screw); showNew("screws", screw); },
+    }, added ? "✓ Added" : "+ Add")));
+  }
+}
+/** Go to something that was just added, ready to say how many there are. */
+function showNew(sort, sizes) {
+  const entry = suppliesOf(sort).findLast((one) => Object.entries(sizes).every(([name, value]) => one[name] === value));
+  const box = $(`${sort}-box`), found = entry && box.querySelector(`[data-name="${CSS.escape(entry.name)}"]`);
+  if (!found) return;
+  found.scrollIntoView({ behavior: "smooth", block: "center" });
+  const count = found.querySelector("input");
+  count.focus({ preventScroll: true });
+  count.select();
+}
+$("choose-wood").addEventListener("click", () => openPicker("wood", layOutWood));
+$("choose-screws").addEventListener("click", () => openPicker("screws", layOutScrews));
 
 // Asking whether to add what a design needs.
 
@@ -959,9 +1173,7 @@ function showAsks() {
   if (box.hidden) { box.replaceChildren(); return; }
   const { kind, what, entry, text } = ask, more = view.asks.length - 1;
   const have = make("input", { type: "number", min: 0, step: 1, value: 0 });
-  const picture = kind === "tool" ? toolPicture(ask.tools[0]) : kind === "wood"
-    ? `/api/wood-picture?${new URLSearchParams({ length: entry.length, width: entry.width, thickness: entry.thickness, wood: entry.wood })}`
-    : `/api/screw-picture?${new URLSearchParams({ length: entry.length, diameter: entry.diameter })}`;
+  const picture = kind === "tool" ? toolPicture(ask.tools[0]) : pictureOf(entry);
   const add = () => {
     const count = have.valueAsNumber || 0;
     return kind === "wood" ? act("add_material", { ...entry, have: count }) : act("add_screws", { length: entry.length, diameter: entry.diameter, have: count });
@@ -973,7 +1185,7 @@ function showAsks() {
     kind === "tool" ? null : make("label", { className: "field" }, make("span", {}, "How many do you have? Leave it at 0 if you'll buy them."), have),
     make("div", { className: "row" },
       ...(kind === "tool"
-        ? ask.tools.map((one) => make("button", { className: "main", onclick: () => act("add_tool", { kind: one }) }, `I have ${some(one)} ${one}`))
+        ? ask.tools.map((one) => haveTool(one, "main"))
         : [make("button", { className: "main", onclick: add }, "Add it")]),
       make("button", { onclick: () => sayNo(what) }, "No, use something else")),
     more ? make("p", { className: "tips" }, `Then ${more} more thing${more > 1 ? "s" : ""} to ask about.`) : null,
@@ -1023,101 +1235,82 @@ function showTab() {
 }
 addEventListener("hashchange", showTab);
 
-// Adding wood.
+// Describing wood of any size.
 
 let woodNamed = false; // Whether the person has typed a name of their own.
+/** Suggest a name such as "1x2, 1.8 m", as supplies.py does. */
 function nameWood() {
-  const common = $("wood-common").value, long = $("wood-length").valueAsNumber / 1000;
-  if (!woodNamed) $("wood-name").value = common && long ? `${common}, ${+long.toFixed(2)} m` : "";
+  const [thickness, width, long] = ["thickness", "width", "length"].map((size) => $(`wood-${size}`).valueAsNumber), kind = $("wood-kind").value;
+  if (woodNamed) return;
+  const common = view.common_wood.find((w) => Math.abs(w.thickness - thickness) <= 0.5 && Math.abs(w.width - width) <= 0.5);
+  $("wood-name").value = thickness && width && long
+    ? `${kind === "pine" ? "" : `${kind} `}${common?.name ?? `${+width.toFixed(2)} x ${+thickness.toFixed(2)}`}, ${+(long / 1000).toFixed(2)} m` : "";
 }
-function showCommonWood() {
-  const wood = view.common_wood.find((w) => w.name === $("wood-common").value);
-  $("wood-thickness").value = wood?.thickness ?? "";
-  $("wood-width").value = wood?.width ?? "";
-  nameWood();
-}
-$("add-wood").addEventListener("click", () => {
+function describeWood(common) {
   $("wood-form").reset();
-  $("wood-common").replaceChildren(...view.common_wood.map((w) => make("option", { value: w.name }, w.name)), make("option", { value: "" }, "Another size"));
+  $("new-wood-title").textContent = common ? `Add ${common.name}` : "Add wood";
   $("wood-kind").replaceChildren(...view.woods.map((w) => make("option", { value: w }, words(w))));
+  $("wood-thickness").value = common?.thickness ?? "";
+  $("wood-width").value = common?.width ?? "";
   $("wood-length").value = 1800;
   $("wood-problem").hidden = true;
   woodNamed = false;
-  showCommonWood();
-  $("wood-box").showModal();
-});
-$("wood-common").addEventListener("change", showCommonWood);
-$("wood-length").addEventListener("input", nameWood);
+  nameWood();
+  $("new-wood-box").showModal();
+  $(common ? "wood-length" : "wood-thickness").select();
+}
+for (const id of ["wood-thickness", "wood-width", "wood-length", "wood-kind"]) $(id).addEventListener("input", nameWood);
 $("wood-name").addEventListener("input", () => { woodNamed = $("wood-name").value !== ""; });
-$("wood-cancel").addEventListener("click", () => $("wood-box").close());
-$("wood-form").addEventListener("submit", async (event) => {
+function describeScrews() {
+  $("screws-form").reset();
+  $("screws-problem").hidden = true;
+  $("new-screws-box").showModal();
+}
+
+/** Send a form that adds some wood or screws, and show its new card. */
+async function addSupplies(event, sort, action, numbers, args) {
   event.preventDefault();
-  const problem = $("wood-problem"), save = $("wood-save");
+  const problem = $(`${sort}-problem`), save = $(`${sort}-save`);
   save.disabled = true;
   problem.hidden = true;
   try {
-    const args = { name: $("wood-name").value.trim(), wood: $("wood-kind").value };
-    if (!args.name) throw new Error("Give this wood a name, so that you know what to ask for.");
-    for (const size of ["thickness", "width", "length", "have"]) {
-      args[size] = $(`wood-${size}`).valueAsNumber;
+    for (const size of numbers) {
+      args[size] = $(`${sort}-${size}`).valueAsNumber;
       if (!Number.isFinite(args[size])) throw new Error("Fill in every number.");
     }
-    show(await send("/api/do", { name: "add_material", arguments: args }));
-    $("wood-box").close();
-    choose({ type: "kept", name: `wood:${args.name}` });
+    if (args.name === "") throw new Error("Give this wood a name, so that you know what to ask for.");
+    await lastChange;
+    show(await send("/api/do", { name: action, arguments: args }));
+    $(`new-${sort}-box`).close();
+    showNew(sort, sort === "wood" ? { name: args.name } : { length: args.length, diameter: args.diameter });
   } catch (error) {
     problem.textContent = error.message;
     problem.hidden = false;
   } finally {
     save.disabled = false;
   }
-});
+}
+$("wood-form").addEventListener("submit", (event) => addSupplies(event, "wood", "add_material", ["thickness", "width", "length", "have"],
+  { name: $("wood-name").value.trim(), wood: $("wood-kind").value }));
+$("screws-form").addEventListener("submit", (event) => addSupplies(event, "screws", "add_screws", ["diameter", "length", "have"], {}));
+for (const sort of ["wood", "screws"]) $(`${sort}-cancel`).addEventListener("click", () => $(`new-${sort}-box`).close());
 
-// Adding screws.
+// Adding someone's own version of a tool.
 
-$("add-screws").addEventListener("click", () => {
-  $("screws-form").reset();
-  $("screws-problem").hidden = true;
-  $("screws-box").showModal();
-});
-$("screws-cancel").addEventListener("click", () => $("screws-box").close());
-$("screws-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const problem = $("screws-problem"), args = {};
-  problem.hidden = true;
-  try {
-    for (const size of ["length", "diameter", "have"]) {
-      args[size] = $(`screws-${size}`).valueAsNumber;
-      if (!Number.isFinite(args[size])) throw new Error("Fill in every number.");
-    }
-    show(await send("/api/do", { name: "add_screws", arguments: args }));
-    $("screws-box").close();
-    choose({ type: "kept", name: `screws:${view.screws.at(-1).name}` });
-  } catch (error) {
-    problem.textContent = error.message;
-    problem.hidden = false;
-  }
-});
-
-// Adding a tool.
-
-function showToolSizes() {
-  const kind = view.kinds.find((k) => k.name === $("tool-kind").value), owned = !view.not_owned.includes(kind.name);
-  $("tool-preview").src = toolPicture(kind.name);
+let describing = null; // The kind of tool.
+function describeTool(name) {
+  const kind = view.kinds.find((k) => k.name === name), owned = !view.not_owned.includes(name);
+  describing = kind;
+  $("tool-form").reset();
+  $("tool-problem").hidden = true;
+  $("tool-box-title").textContent = `Your own ${name}`;
+  $("tool-preview").src = toolPicture(name);
   $("tool-use").textContent = kind.use;
   $("tool-name").placeholder = owned ? "My other one" : words(kind.name);
   $("tool-sizes").replaceChildren(...kind.sizes.map((size) => make("label", { className: "field" },
     make("span", {}, size.text), make("input", { type: "number", min: 0, step: "any", value: size.usual, name: size.name }), make("i", {}, "mm"))));
-}
-$("add-tool").addEventListener("click", () => {
-  $("tool-form").reset();
-  $("tool-kind").replaceChildren(...view.kinds.map((k) => make("option", { value: k.name }, words(k.name))));
-  $("tool-kind").value = view.not_owned[0] ?? view.kinds[0].name;
-  $("tool-problem").hidden = true;
-  showToolSizes();
   $("tool-box").showModal();
-});
-$("tool-kind").addEventListener("change", showToolSizes);
+}
 $("tool-cancel").addEventListener("click", () => $("tool-box").close());
 $("tool-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1125,9 +1318,8 @@ $("tool-form").addEventListener("submit", async (event) => {
   save.disabled = true;
   problem.hidden = true;
   try {
-    const kind = $("tool-kind").value, name = $("tool-name").value.trim() || kind;
-    const isBench = view.jobs.find((job) => job.uses_all).tools.some((t) => t.kind === kind);
-    if (name === kind && !isBench && !view.not_owned.includes(kind)) throw new Error(`You already have ${some(kind)} ${kind}. Give this one a name of its own.`);
+    const { name: kind, several } = describing, name = $("tool-name").value.trim() || kind;
+    if (name === kind && !several && !view.not_owned.includes(kind)) throw new Error(`You already have ${some(kind)} ${kind}. Give this one a name of its own.`);
     const sizes = {};
     for (const input of $("tool-sizes").querySelectorAll("input")) {
       if (!Number.isFinite(input.valueAsNumber)) throw new Error("Fill in every size.");

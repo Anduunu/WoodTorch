@@ -5,17 +5,18 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import groupby
 
 import torch
+from torch import Tensor
 
 from woodtorch._tensors import Number, require
 from woodtorch.board import Board
-from woodtorch.clamping import BAR, WIDEST, Solid, clamps_needed, find_spot, lying, shared_area
+from woodtorch.clamping import Solid, clamps_needed, find_spot, lying, shared_area
 from woodtorch.connections import Advice, Glue, Joint, Screw, combine_glue_and_screws
 from woodtorch.placement import PlacedBoard, contacts
-from woodtorch.tools import TenonSaw, Toolbox
+from woodtorch.tools import CLAMPS, Clamp, TenonSaw, Toolbox
 
 Point = Sequence[Number]
 
@@ -136,6 +137,9 @@ class JoinStep:
 
     ``rounds`` has one entry, or one for each copy in a repeated block. Each has one
     group of connections, or two in a mirrored block.
+
+    ``clamps`` are those used at the same time, if anything is glued. If there is only one but
+    two are needed, each joint is clamped and screwed in turn.
     """
 
     rounds: tuple[tuple[tuple[Connection, ...], ...], ...]
@@ -143,6 +147,7 @@ class JoinStep:
     repeat: Repeat | None
     note: str
     section: str
+    clamps: tuple[Clamp, ...] = ()
 
     @property
     def connections(self) -> tuple[Connection, ...]:
@@ -406,7 +411,7 @@ class Project:
             rounds.append(tuple(sides))
         step = JoinStep(tuple(rounds), mirror, repeat, note, self._section)
         if glue is not None:
-            self._check_clamps_can_reach(step)
+            step = replace(step, clamps=self._choose_clamps(step))
         self.steps.append(step)
 
     def _connect_all(self, tops, unders, glue, screw, points) -> tuple[Connection, ...]:
@@ -442,8 +447,56 @@ class Project:
                     "hold them, by giving a list"
                 )
 
-    def _check_clamps_can_reach(self, step: JoinStep) -> None:
-        """Everything held by glue must be clamped until it sets."""
+    def _choose_clamps(self, step: JoinStep) -> tuple[Clamp, ...]:
+        """Everything held by glue must be clamped until it sets, so find clamps that can do it.
+
+        If the toolbox doesn't have them, these are what to get, and ``missing_tools`` says so.
+        """
+        layouts, suited, missed = list(self._clamping_layouts(step)), [], None
+        at_once = max(clamps_needed(len(layout[0])) for layout in layouts)
+
+        def out_of_reach(clamp: Clamp) -> Connection | None:
+            return next((c for c in (self._out_of_reach(clamp, *layout) for layout in layouts) if c), None)
+
+        for clamp in self.toolbox.clamps:
+            if out_of_reach(clamp) is None:
+                if clamp.count >= at_once:
+                    return (clamp,) * at_once
+                suited.append(clamp)
+        if suited:
+            # One each of two kinds will do. If there is only one in all, try moving it along.
+            both = tuple(clamp for clamp in suited for _ in range(clamp.count))[:at_once]
+            enough = len(both) == at_once or all(self._can_take_turns(both[0], *layout) for layout in layouts)
+            return both if enough else (suited[0],) * at_once
+        for clamp in CLAMPS:
+            missed = out_of_reach(clamp)
+            if missed is None:
+                return (clamp,) * at_once
+        clamps = (*self.toolbox.clamps, *CLAMPS)
+        reach, opens = max(c.reach for c in clamps), max(c.opens for c in clamps)
+        raise ValueError(
+            f"A clamp can't reach the glued joint between {missed.a!r} and {missed.b!r}. Glue is slippery "
+            f"until it sets, so it must be clamped. Join them within about {reach:.0f} mm of an edge, where "
+            f"the wood is less than {opens:.0f} mm thick in all and nothing is in the way, or use only screws"
+        )
+
+    @staticmethod
+    def _can_take_turns(clamp: Clamp, group: Sequence[Connection], places: Sequence[tuple], screws: Sequence[Sequence], solids: Sequence[Solid]) -> bool:
+        """Whether one clamp is enough, because a screw can go in beside it before it moves to the next joint."""
+        ready = 0
+        for place, points in zip(places, screws):
+            spot = find_spot(*place, solids, (), points, clamp=clamp)
+            ready += spot is not None and any(spot.clear_of(point) for point in points)
+        return ready >= clamps_needed(len(group))
+
+    @staticmethod
+    def _out_of_reach(clamp: Clamp, group: Sequence[Connection], places: Sequence[tuple], screws: Sequence[Sequence], solids: Sequence[Solid]) -> Connection | None:
+        """A joint that this clamp is needed for but can't hold, if there is one."""
+        missed = [c for c, place in zip(group, places) if find_spot(*place, solids, clamp=clamp, any_will_do=True) is None]
+        return missed[0] if len(group) - len(missed) < clamps_needed(len(group)) else None
+
+    def _clamping_layouts(self, step: JoinStep) -> Iterator[tuple]:
+        """Each group of joints held at once, with where the parts meet, their screws and the wood in the way."""
         links = [(c.a, c.b) for earlier in self.joins for c in earlier.connections]
         for group in (group for row in step.rows for group in row):
             names = sorted(held_together([n for c in group for n in (c.a, c.b)], links))
@@ -452,28 +505,27 @@ class Project:
             faces = [part.faces[face] for joint in joints for part, face in zip(joint.parts, joint.faces)]
             # A batch has a row for each design, and a clamp must reach in every one.
             shapes = [self.parts[name].corners for name in names] + [face.corners for face in faces]
-            shapes += [-faces[0].normal.unsqueeze(-2)]
+            shapes += [self._screw_points(c) for c in group] + [-faces[0].normal.unsqueeze(-2)]
             batch = torch.broadcast_shapes(*(shape.shape[:-2] for shape in shapes))
-            rows = [shape.detach().double().expand(*batch, -1, -1).reshape(-1, *shape.shape[-2:]) for shape in shapes]
+            rows = [shape.detach().double().expand(*batch, -1, -1).reshape(batch.numel(), *shape.shape[-2:]) for shape in shapes]
             for one in zip(*rows):
                 turned = lying(one[-1][0]).mT
                 corners = {name: shape @ turned for name, shape in zip(names, one)}
                 meeting = [shape @ turned for shape in one[len(names) : -1]]
+                screws = [list(points) for points in meeting[2 * len(group) :]]
                 solids = [Solid.around(shape) for shape in corners.values()]
-                reached = [
-                    find_spot(
-                        shared_area(meeting[2 * i], meeting[2 * i + 1]), corners[c.a][:, 2].max().item(),
-                        corners[c.b][:, 2].min().item(), solids, any_will_do=True,
-                    ) is not None
+                yield group, [
+                    (shared_area(meeting[2 * i], meeting[2 * i + 1]), corners[c.a][:, 2].max().item(), corners[c.b][:, 2].min().item())
                     for i, c in enumerate(group)
-                ]
-                if sum(reached) < clamps_needed(len(group)):
-                    missed = group[reached.index(False)]
-                    raise ValueError(
-                        f"A clamp can't reach the glued joint between {missed.a!r} and {missed.b!r}. Glue is slippery "
-                        f"until it sets, so it must be clamped. Join them within about {BAR:.0f} mm of an edge, where "
-                        f"the wood is less than {WIDEST:.0f} mm thick in all and nothing is in the way, or use only screws"
-                    )
+                ], screws, solids
+
+    @staticmethod
+    def _screw_points(connection: Connection) -> Tensor:
+        """Where a joint's screws cross from one part into the other, as rows of points."""
+        if not connection.screws:
+            return torch.zeros(0, 3, dtype=torch.float64)
+        points = [torch.stack(torch.broadcast_tensors(*screw.params[:3]), -1) for screw in connection.screws]
+        return torch.stack(torch.broadcast_tensors(*points), -2)
 
     def _connect(self, a, b, glue, screw, points) -> Connection:
         for name in (a, b):

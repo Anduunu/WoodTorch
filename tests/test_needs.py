@@ -15,7 +15,7 @@ from woodtorch_studio import EXAMPLE
 
 NAMES = {
     "tenon saw": "saw", "folding workbench": "bench", "sturdy table": "bench", "tape measure": "tape",
-    "pencil": "pencil", "try square": "square", "ruler": "ruler", "clamp": "clamp", "drill": "drill",
+    "pencil": "pencil", "try square": "square", "ruler": "ruler", "F-clamp": "clamp", "drill": "drill",
     "screwdriver": "screwdriver", "wood glue": "glue",
 }
 
@@ -60,7 +60,8 @@ def test_the_rules_agree_with_the_instructions(project):
 @pytest.mark.parametrize("job, options, words", [
     ("glue", {}, "some wood glue"), ("drill", {}, "a drill"), ("screwdriver", {}, "a screwdriver"),
     ("tape", {}, "a tape measure"), ("pencil", {}, "a pencil"), ("ruler", {"angle": 70}, "a ruler"),
-    ("bench", {}, "a folding workbench or sturdy table"), ("clamp", {"width": 210, "glue": False}, "a clamp"), ("clamp", {}, "a clamp"),
+    ("bench", {}, "a folding workbench or sturdy table"), ("clamp", {"width": 210, "glue": False}, "an F-clamp, 300 mm quick-release clamp or 450 mm quick-release clamp"),
+    ("clamp", {}, "an F-clamp, 300 mm quick-release clamp or 450 mm quick-release clamp"),
 ])
 def test_missing_tools_are_explained_and_stop_the_instructions(job, options, words):
     project = block(Toolbox(**{job: None}), **options)

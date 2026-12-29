@@ -527,22 +527,109 @@ def take_out(workspace, *names):
         workspace.do("remove_tool", {"name": name})
 
 
-def test_people_start_with_one_of_everything(workspace):
+QUICK = ["300 mm quick-release clamp", "450 mm quick-release clamp"]
+
+
+def test_people_start_with_enough_for_any_design(workspace):
     view = workspace.view()
-    assert [tool["name"] for job in view["jobs"] for tool in job["tools"]] == list(tool_shelf.KINDS)
-    assert view["not_owned"] == [] and view["missing"] == []
+    assert [tool["name"] for job in view["jobs"] for tool in job["tools"]] == [kind for kind in tool_shelf.KINDS if kind not in QUICK]
+    assert view["not_owned"] == QUICK and view["missing"] == []
+
+
+def test_every_tool_is_in_one_section(workspace):
+    sections = workspace.view()["sections"]
+    assert sorted(kind for section in sections for kind in section["kinds"]) == sorted(tool_shelf.KINDS)
+    assert next(section["kinds"] for section in sections if section["title"] == "Clamps") == ["F-clamp", *QUICK]
+
+
+def test_clamps_of_every_kind_are_used(workspace):
+    workspace.do("add_tool", {"kind": QUICK[1]})
+    assert workspace.view()["not_owned"] == QUICK[:1]
+    workspace.do("add_tool", {"kind": QUICK[0]})
+    # The shorter of two alike is easier to handle, so it is used first, in whichever order they are added.
+    assert "for when '300 mm quick-release clamp' doesn't fit" in workspace.do("add_tool", {"kind": QUICK[0], "name": "Long one", "sizes": {"opens": 600}})
+    workspace.do("load_example")
+    toolbox = workspace._built.project.toolbox
+    assert [clamp.opens for clamp in toolbox.clamps] == [300, 140, 450, 600]
+    assert all(clamp in toolbox.clamps for step in workspace._built.project.joins for clamp in step.clamps)
+    workspace.do("choose_tool", {"name": "F-clamp"})
+    assert workspace._built.project.toolbox.clamp.name == "F-clamp"
+    assert "<svg" in workspace.tool_picture(QUICK[1])
+
+
+def test_a_clamp_saved_under_its_old_name_is_kept(tmp_path):
+    Workspace(tmp_path)
+    file = tmp_path / "workshop.json"
+    file.write_text(file.read_text(encoding="utf-8").replace('"F-clamp"', '"clamp"'), encoding="utf-8")
+    view = Workspace(tmp_path).view()
+    (job,) = [job for job in view["jobs"] if job["title"] == "Clamping"]
+    assert job["chosen"] == "F-clamp" and [(tool["name"], tool["kind"]) for tool in job["tools"]] == [("F-clamp", "F-clamp")]
+
+
+def clamps(workspace):
+    (job,) = [job for job in workspace.view()["jobs"] if job["title"] == "Clamping"]
+    return {tool["name"]: tool["have"] for tool in job["tools"]}
+
+
+def test_people_say_how_many_clamps_they_have(shelves):
+    assert clamps(shelves) == {"F-clamp": 2} and not shelves.view()["missing"]
+    shelves.do("set_amount", {"name": "F-clamp", "have": 1})
+    (missing,) = shelves.view()["missing"]
+    assert "another F-clamp" in missing["text"]
+    assert '"have": 1' in shelves.do("describe")
+    shelves.do("say_no", {"what": shelves.view()["asks"][-1]["what"]})
+    shelves.do("set_amount", {"name": "F-clamp", "have": 2})  # They found another.
+    assert not shelves.view()["missing"] and not shelves._state["refused"]
+    project = shelves._built.project
+    shelves.do("set_amount", {"name": "F-clamp", "have": 6})
+    assert shelves._built.project is project  # No step uses more than two, so there's nothing to work out again.
+    shelves.do("add_tool", {"kind": QUICK[0], "have": 4})
+    assert clamps(shelves) == {"F-clamp": 6, QUICK[0]: 4}
+
+
+def test_amounts_that_make_no_sense_are_refused(workspace):
+    for have, message in ((0, "take it out of the workshop"), (1.5, "whole number")):
+        with pytest.raises(ValueError, match=message):
+            workspace.do("set_amount", {"name": "F-clamp", "have": have})
+    with pytest.raises(ValueError, match="Only clamps, wood and screws are counted"):
+        workspace.do("set_amount", {"name": "drill", "have": 2})
+    with pytest.raises(ValueError, match="Only clamps are counted"):
+        workspace.do("add_tool", {"kind": "drill", "name": "Old drill", "have": 2})
+    with pytest.raises(ValueError, match="already something called 'F-clamp'"):
+        workspace.do("add_material", {"name": "F-clamp", "length": 900, "width": 90, "thickness": 20})
+    workspace.do("add_material", {"name": "Offcut", "length": 900, "width": 90, "thickness": 20})
+    with pytest.raises(ValueError, match="wood or screws are called 'Offcut'"):
+        workspace.do("add_tool", {"kind": "F-clamp", "name": "Offcut"})
+
+
+def test_a_workshop_saved_before_clamps_were_counted_has_two(tmp_path):
+    Workspace(tmp_path)
+    file = tmp_path / "workshop.json"
+    saved = json.loads(file.read_text(encoding="utf-8"))
+    for tool in saved["tools"]:
+        tool.pop("have", None)
+    file.write_text(json.dumps(saved), encoding="utf-8")
+    assert clamps(Workspace(tmp_path)) == {"F-clamp": 2}
+
+
+def test_common_screws_can_be_added(workspace):
+    common = workspace.view()["common_screws"]
+    for screw in common:
+        workspace.do("add_screws", screw)
+    assert len(workspace.view()["screws"]) == len(common)
+    assert "<svg" in workspace.screw_picture(**common[0])
 
 
 def test_a_design_needs_tools_from_the_workshop(shelves):
     take_out(shelves, "wood glue")
     view = shelves.view()
-    assert view["not_owned"] == ["wood glue"]
+    assert view["not_owned"] == [*QUICK, "wood glue"]
     (missing,) = view["missing"]
     assert missing["tools"] == ("wood glue",) and "with screws alone" in missing["text"]
     assert view["design"]["parts"]["lower shelf"]["letter"] == "E"  # It is still a finished design.
     said = shelves.do("describe")
     assert "MISSING TOOL: This needs some wood glue" in said and "There are no problems." not in said
-    assert '"tools_they_do_not_have": ["wood glue"]' in said
+    assert f'"tools_they_do_not_have": {json.dumps([*QUICK, "wood glue"])}' in said
     with pytest.raises(ValueError, match="missing a tool. This needs some wood glue"):
         shelves.make_booklet()
     assert "There are no problems." in shelves.do("add_tool", {"kind": "wood glue"})
@@ -550,7 +637,7 @@ def test_a_design_needs_tools_from_the_workshop(shelves):
 
 
 def test_an_empty_workshop_still_shows_the_design(workspace):
-    take_out(workspace, *tool_shelf.KINDS)
+    take_out(workspace, *(kind for kind in tool_shelf.KINDS if kind not in QUICK))
     workspace.do("load_example")
     view = workspace.view()
     assert view["design"]["parts"] and all(job["chosen"] is None for job in view["jobs"])
@@ -573,9 +660,9 @@ def test_two_benches_of_the_same_kind(shelves):
 def test_another_tool_takes_over_when_one_is_taken_out(shelves):
     take_out(shelves, "folding workbench")
     assert shelves._built.project.toolbox.bench.name == "sturdy table"
-    take_out(shelves, "clamp")
+    take_out(shelves, "F-clamp")
     (missing,) = shelves.view()["missing"]
-    assert missing["tools"] == ("clamp",)
+    assert missing["tools"] == ("F-clamp", *QUICK)
 
 
 def test_tools_that_are_not_owned_can_still_be_drawn(workspace):
@@ -661,9 +748,9 @@ def test_the_workshop_has_a_room_of_its_own(workspace):
 
 
 def test_a_tool_can_not_take_the_name_of_another_kind(workspace):
-    take_out(workspace, "clamp")
+    take_out(workspace, "F-clamp")
     with pytest.raises(ValueError, match="another kind of tool"):
-        workspace.do("add_tool", {"kind": "drill", "name": "clamp"})
+        workspace.do("add_tool", {"kind": "drill", "name": "F-clamp"})
 
 
 def test_the_workshop_is_saved_apart_from_the_design(tmp_path):
@@ -674,7 +761,7 @@ def test_the_workshop_is_saved_apart_from_the_design(tmp_path):
     assert "tools" not in json.loads((tmp_path / "work" / "workspace.json").read_text(encoding="utf-8"))
     # Another design uses the same workshop.
     view = Workspace(tmp_path / "other work", tmp_path / "workshop").view()
-    assert view["design"] is None and view["not_owned"] == ["ruler"]
+    assert view["design"] is None and view["not_owned"] == ["ruler", *QUICK]
     assert next(job["chosen"] for job in view["jobs"] if job["title"] == "Drilling") == "Old drill"
     assert Workspace(tmp_path / "work", tmp_path / "workshop").view()["design"]
 

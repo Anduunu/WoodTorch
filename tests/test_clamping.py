@@ -3,9 +3,11 @@
 import pytest
 import torch
 
-from woodtorch import Board, Glue, Project, Screw, TenonSaw, Toolbox, instructions_html, rotation
-from woodtorch.clamping import BAR, Solid, find_spot
-from woodtorch.guides import make_cards
+from woodtorch import Board, Clamp, Glue, Project, QuickClamp, Screw, Table, TenonSaw, Toolbox, instructions_html, missing_tools, rotation
+from woodtorch.clamping import Solid, find_spot
+from woodtorch.guides import make_cards, tool_item
+from woodtorch.mesh import vector
+from woodtorch.tools import CLAMPS
 
 
 def f64(value):
@@ -51,7 +53,7 @@ def test_wood_that_is_too_tall_can_not_be_clamped():
     top, _ = project.cut(saw, board, 400, name="top")
     project.place("leg", leg, (20, 0, 0), rotation("y", -90))
     project.place("top", top, (0, 0, 700))
-    with pytest.raises(ValueError, match="less than 140 mm thick"):
+    with pytest.raises(ValueError, match="less than 450 mm thick"):
         project.join("top", "leg", glue=Glue())
 
 
@@ -122,11 +124,145 @@ def test_screws_alone_are_not_clamped():
 
 
 def test_gluing_without_a_clamp_stops_the_instructions():
-    with pytest.raises(ValueError, match="This needs a clamp"):
+    with pytest.raises(ValueError, match="This needs an F-clamp"):
         instructions_html(batten_on_panel(60, benches=Toolbox(clamp=None)))
 
 
 def test_the_reach_is_about_right():
-    batten_on_panel(BAR - 5, width=20)
+    batten_on_panel(Clamp.reach - 5, width=20)
     with pytest.raises(ValueError, match="A clamp can't reach"):
-        batten_on_panel(BAR + 30, width=20)
+        batten_on_panel(Clamp.reach + 30, width=20)
+
+
+# Kinds of clamp.
+
+
+def top_on_post(toolbox=None, height=200):
+    """A short rail lying on the end of a post. A clamp must go around both."""
+    project, saw = Project("Post", toolbox), TenonSaw(0.5)
+    post, _ = project.cut(saw, project.add_stock("post board", Board(900, 90, 45, "pine")), height, name="post")
+    top, _ = project.cut(saw, project.add_stock("top board", Board(900, 90, 45, "pine")), 300, name="top")
+    project.place("post", post, (45, 0, 0), rotation("y", -90))
+    project.place("top", top, (0, 0, height))
+    project.join("top", "post", glue=Glue())
+    return project
+
+
+@pytest.mark.parametrize("clamp", CLAMPS, ids=lambda clamp: clamp.name)
+def test_clamps_match_their_models(clamp):
+    points = tool_item(clamp, vector(0, 0, 0)).mesh.points
+    low, high = points.amin(0), points.amax(0)
+    assert -low[0] == pytest.approx(clamp.back, abs=1) and high[0] == pytest.approx(clamp.pad, abs=1)
+    bar = points[(points[:, 0] < -clamp.reach + 0.1) & (points[:, 0] > -clamp.bar_back - 0.1)]
+    assert bar[:, 2].max() == pytest.approx(clamp.bar_length, abs=1)
+    assert clamp.bar_length > clamp.opens  # Its jaw stays on the bar when it is wide open.
+
+
+def test_each_joint_uses_the_first_clamp_that_fits():
+    small, big = Clamp(), QuickClamp(opens=300)
+    project = top_on_post(Toolbox(clamp=small, other_clamps=(big,)))
+    assert project.joins[0].clamps == (big,) and not missing_tools(project)
+    *_, (_, card) = make_cards(project)
+    assert "300 mm quick-release clamp" in [tool.name for tool in card.tools]
+    assert top_on_post(Toolbox(clamp=small, other_clamps=(big,)), height=60).joins[0].clamps == (small,)
+    assert top_on_post(Toolbox(clamp=big, other_clamps=(small,)), height=60).joins[0].clamps == (big,)
+
+
+@pytest.mark.parametrize("height, tools", [
+    (200, ("300 mm quick-release clamp", "450 mm quick-release clamp")), (350, ("450 mm quick-release clamp",)),
+])
+def test_a_clamp_that_is_too_small_is_not_enough(height, tools):
+    project = top_on_post(height=height)
+    (missing,) = missing_tools(project)
+    assert missing.job == "clamp" and missing.tools == tools and "no clamp that you have can reach" in str(missing)
+    with pytest.raises(ValueError, match="no clamp that you have can reach"):
+        instructions_html(project)
+
+
+def test_a_very_small_clamp_is_not_enough_either():
+    (missing,) = missing_tools(top_on_post(Toolbox(clamp=QuickClamp(opens=50)), height=60))
+    assert missing.tools == tuple(clamp.name for clamp in CLAMPS) and "no clamp that you have can reach" in str(missing)
+
+
+def test_wood_is_held_on_a_bench_by_a_clamp_that_opens_wide_enough():
+    small, big = Clamp(), QuickClamp(opens=300)
+    box = Toolbox(clamp=small, other_clamps=(big,))
+    assert box.clamp_for(140) is small and box.clamp_for(141) is big
+    assert box.clamp_for(900) is small and Toolbox(clamp=None).clamp_for(50) is None
+
+
+def test_a_quick_clamp_is_named_after_its_size():
+    assert QuickClamp(opens=600).name == "600 mm quick-release clamp"
+    with pytest.raises(ValueError, match="widest opening must be more than zero"):
+        QuickClamp(opens=0)
+
+
+# How many clamps someone has.
+
+
+def shelf_on_cleats(*clamps, screws=True, bench=None):
+    """A shelf resting on a cleat at each end, so that two joints are glued at once."""
+    toolbox = Toolbox(clamp=clamps[0], other_clamps=clamps[1:], **({"bench": bench} if bench else {}))
+    project, saw = Project("Shelf", toolbox), TenonSaw(0.5)
+    shelf, _ = project.cut(saw, project.add_stock("shelf board", Board(1200, 140, 20, "pine")), 700, name="shelf")
+    cleat, _ = project.cut(saw, project.add_stock("cleat board", Board(900, 38, 38, "pine")), 140, name="cleat", times=2)
+    project.place("shelf", shelf, (0, 0, 38))
+    project.place("left cleat", cleat, (38, 0, 0), rotation("z", 90))
+    project.place("right cleat", cleat, (700, 0, 0), rotation("z", 90))
+    how = {"screw": Screw(45, 4), "at": [(x, y, 38) for x in (19, 681) for y in (30, 110)]} if screws else {}
+    project.join("shelf", ["left cleat", "right cleat"], glue=Glue(), **how)
+    return project
+
+
+def last_card(project):
+    *_, (_, card) = make_cards(project)
+    return card
+
+
+def test_two_clamps_hold_both_joints_at_once():
+    clamp = Clamp(count=2)
+    card = last_card(shelf_on_cleats(clamp))
+    assert card.clamps == (clamp, clamp) and "Move" not in [action.name for action in card.actions]
+
+
+def test_one_clamp_holds_each_joint_in_turn():
+    clamp = Clamp(count=1)
+    project = shelf_on_cleats(clamp)
+    card = last_card(project)
+    done = {action.name: action for action in card.actions}
+    assert card.clamps == (clamp,) and not missing_tools(project)
+    assert list(done) == ["Line up", "Mark", "Glue", "Press", "Clamp", "Drill", "Screw", "Move", "Check"]
+    assert done["Clamp"].caption.startswith("Clamp one joint, so that nothing can slide.")
+    assert "clear of the clamp" in done["Drill"].caption and "off" not in done["Screw"].caption
+    assert done["Move"].caption.startswith("Move the clamp to the other joint. Drill and screw mark")
+    # Both screws fit beside the clamp each time, so none are left for afterwards.
+    text = done["Drill"].caption + done["Move"].caption
+    assert "marks 1 and 2" in text and "marks 3 and 4" in text and text.endswith("Then take the clamp off.")
+
+
+def test_one_each_of_two_kinds_of_clamp_are_used_together():
+    small, big = Clamp(count=1), QuickClamp(opens=300, count=1)
+    card = last_card(shelf_on_cleats(small, big))
+    assert set(card.clamps) == {small, big} and {small, big} <= set(card.tools)
+    # Two alike are easier, if there are enough of them.
+    pair = QuickClamp(opens=300, count=2)
+    assert shelf_on_cleats(small, pair).joins[0].clamps == (pair, pair)
+
+
+def test_glue_alone_needs_a_clamp_for_each_joint():
+    (missing,) = missing_tools(shelf_on_cleats(Clamp(count=1), screws=False))
+    assert str(missing).startswith("This needs another F-clamp, 300 mm") and "two joints have to be held at once" in str(missing)
+    assert not missing_tools(shelf_on_cleats(Clamp(count=1), QuickClamp(opens=300, count=1), screws=False))
+
+
+def test_wood_is_held_on_a_table_by_no_more_clamps_than_there_are():
+    def most(count):
+        return max(len(card.clamps) for _, card in make_cards(shelf_on_cleats(Clamp(count=count), bench=Table()))[:-1])
+
+    assert (most(1), most(2), most(3)) == (1, 2, 2)
+
+
+@pytest.mark.parametrize("count", [0, -1, 1.5])
+def test_there_must_be_a_whole_number_of_clamps(count):
+    with pytest.raises(ValueError, match="whole number, and at least 1"):
+        Clamp(count=count)

@@ -24,6 +24,7 @@ import torch
 
 from woodtorch import render, workshop
 from woodtorch.cad import write_triangles
+from woodtorch.clamping import MOST_AT_ONCE
 from woodtorch.connections import Suitability
 from woodtorch.guides import Workshop, piece_item, shortened, tool_item
 from woodtorch.instructions import instructions_html
@@ -42,7 +43,7 @@ from woodtorch_studio.mcp import GUIDE
 LARGEST = 20000.0  # Bigger than any room corner needs to be.
 MOST_THINGS = 60
 CLASH_TOLERANCE = 0.05
-TOOL_PICTURE = 270, 180  # The width and height of a tool's picture on the page.
+PICTURE = 270, 180  # The width and height of a picture on a card.
 _UNDO_STEPS = 100
 MOST_IDEAS = 4  # More are hard to choose between.
 CHOOSING_TIME = 45.0  # Many AI apps give up on a tool after 60 seconds.
@@ -287,9 +288,11 @@ class Workspace:
         with self._reading(self._file):
             if self._file.exists():
                 self._state.update(json.loads(self._file.read_text(encoding="utf-8")))
+                tool_shelf.bring_up_to_date(self._state)
         with self._reading(self._workshop_file):
             if self._workshop_file.exists():
                 saved = json.loads(self._workshop_file.read_text(encoding="utf-8"))
+                tool_shelf.bring_up_to_date(saved)
                 older = self._state["materials"]  # Wood used to be saved with the design.
                 self._state.update({field: saved[field] for field in ("tools", "chosen")})
                 self._state.update({field: saved.get(field, _new_state()[field]) for field in _WORKSHOP_FIELDS[2:]})
@@ -451,16 +454,17 @@ class Workspace:
     def _design_key(self, state: dict) -> str:
         tools = [(job, self._tool_entry(state, name)) for job, name in sorted(state["chosen"].items())]
         facts = json.dumps([state["plan"], [
-            [job, *(entry[field] for field in ("name", "kind", "sizes", "model"))]  # Not where it is kept.
-            for job, entry in (*tools, *(("bench", entry) for entry in self._other_benches(state)))
+            # Not where it is kept, or any clamps beyond what a step can use.
+            [job, *(entry[field] for field in ("name", "kind", "sizes", "model")), min(entry.get("have", 1), MOST_AT_ONCE)]
+            for job, entry in (*tools, *((job, entry) for job in tool_shelf.USES_ALL for entry in self._others(state, job)))
         ]])
         return hashlib.sha256(facts.encode()).hexdigest()
 
     @staticmethod
-    def _other_benches(state: dict) -> list[dict]:
-        """Instructions can use every bench, not only the first choice."""
-        first = state["chosen"].get("bench")
-        return [e for e in state["tools"] if tool_shelf.JOB_OF[e["kind"]] == "bench" and e["name"] != first]
+    def _others(state: dict, job: str) -> list[dict]:
+        """Instructions can use every bench and clamp, not only the first choice."""
+        first = state["chosen"].get(job)
+        return [e for e in state["tools"] if tool_shelf.JOB_OF[e["kind"]] == job and e["name"] != first]
 
     def _booklet_key(self, state: dict, built: _Built) -> str:
         owned = built.matched.owned
@@ -475,7 +479,10 @@ class Workspace:
                 job: tool_shelf.make_tool(self._tool_entry(state, name), self.models)
                 for job, name in state["chosen"].items()
             }
-            others = [tool_shelf.make_tool(entry, self.models) for entry in self._other_benches(state)]
+            others = {
+                job: [tool_shelf.make_tool(entry, self.models) for entry in self._others(state, job)]
+                for job in tool_shelf.USES_ALL
+            }
             toolbox = tool_shelf.make_toolbox(chosen, others)
             # Without a saw, still draw the design as if there were one, and say what is missing.
             saw = chosen.get("saw") or TenonSaw(tool_shelf.STARTING_KERF)
@@ -604,7 +611,7 @@ class Workspace:
             chosen = set(state["chosen"].values())
             tools = [
                 {"name": e["name"], "kind": e["kind"], "in_use": e["name"] in chosen,
-                 "sizes": {**tool_shelf.usual_sizes(e["kind"]), **e["sizes"]}}
+                 "sizes": {**tool_shelf.usual_sizes(e["kind"]), **e["sizes"]}, **({"have": e["have"]} if "have" in e else {})}
                 for e in state["tools"]
             ]
             facts = {key: state[key] for key in ("room", "shapes")}
@@ -974,7 +981,7 @@ class Workspace:
     def load_example(self) -> str:
         return self.save_design(json.loads(EXAMPLE.read_text(encoding="utf-8")))
 
-    @_action("Choose which tool to use for its job. For benches, this is the one to use first.", {"name": _NAME}, ("name",))
+    @_action("Choose which tool to use for its job. For benches and clamps, this is the one to use first.", {"name": _NAME}, ("name",))
     def choose_tool(self, name: str) -> str:
         with self._lock:
             state = self._copy()
@@ -986,7 +993,7 @@ class Workspace:
     @_action(
         "Add a tool to the person's workshop, and use it. Only add tools that they say they have. If "
         "another would help, ask them first. Leave out the name and sizes for an ordinary one. They may have "
-        "more than one bench, and instructions use them all, so add each one. Sizes are in millimetres: "
+        "more than one bench or kind of clamp, and instructions use them all, so add each one. Ask how many clamps they have too. Sizes are in millimetres: "
         + "; ".join(
             f"{kind}: {', '.join(tool_shelf.size_names(kind)) or 'no sizes'}" for kind in tool_shelf.KINDS
         ) + ".",
@@ -995,11 +1002,12 @@ class Workspace:
             "name": _note(_NAME, "What the person calls it, if they have a name for it"),
             "sizes": {"type": "object"},
             "model": _note({"type": "string"}, "Leave this out. The page uses it for CAD models."),
+            "have": _note(_HAVE, "Only for clamps: how many of this kind they have. 1 is the default"),
         },
         ("kind",),
     )
     def add_tool(self, kind: str, name: str | None = None, sizes: dict | None = None,
-                 model: str | None = None) -> str:
+                 model: str | None = None, have: float = 1) -> str:
         with self._lock:
             state, sizes = self._copy(), sizes or {}
             taken = {entry["name"] for entry in state["tools"]}
@@ -1023,13 +1031,22 @@ class Workspace:
             })
             if model is not None and not (re.fullmatch("[0-9a-f]{16}", model) and (self.models / f"{model}.step").exists()):
                 raise ValueError("Add the CAD model again, because it wasn't saved")
-            entry = {"name": name, "kind": kind, "sizes": sizes, "model": model}
+            if any(name == entry["name"] for entry in (*state["materials"], *state["screws"])):
+                raise ValueError(f"Some of your wood or screws are called {name!r}. Give this tool another name")
+            entry = {**tool_shelf.standard_tool(kind), "name": name, "sizes": sizes, "model": model}
+            if "have" in entry:
+                entry["have"] = self._enough(have)
+            elif have != 1:
+                raise ValueError(f"Add one {kind} at a time. Only clamps are counted")
             tool_shelf.make_tool(entry, self.models)
+            job = tool_shelf.JOB_OF[kind]
+            first = tool_shelf.takes_over(entry, self._tool_entry(state, state["chosen"][job]) if job in state["chosen"] else None)
             state["tools"].append(entry)
-            state["chosen"][tool_shelf.JOB_OF[kind]] = name
+            if first:
+                state["chosen"][job] = name
             state["refused"] = [what for what in state["refused"] if kind not in what.split(" or ")]
             self._commit(state)
-            return self._summary(f"Added {name!r}, and now using it.")
+            return self._summary(f"Added {name!r}, and now using it." if first else f"Added {name!r}, for when {state['chosen'][job]!r} doesn't fit.")
 
     @_action("Take a tool out of the workshop, because the person doesn't have it.", {"name": _NAME}, ("name",))
     def remove_tool(self, name: str) -> str:
@@ -1063,8 +1080,8 @@ class Workspace:
     def add_material(self, name: str, length: float, width: float, thickness: float, wood: str = "pine", have: float = 0) -> str:
         with self._lock:
             state, name = self._copy(), name.strip()
-            if any(entry["name"] == name for entry in (*state["materials"], *state["screws"])):
-                raise ValueError(f"There is already some wood called {name!r}")
+            if any(entry["name"] == name for entry in (*state["materials"], *state["screws"], *state["tools"])):
+                raise ValueError(f"There is already something called {name!r}. Change how many of it there are, or give this another name")
             if len(state["materials"]) >= MOST_THINGS:
                 raise ValueError("There are too many kinds of wood. Remove one first")
             entry = {"name": name, "length": length, "width": width, "thickness": thickness, "wood": wood, "have": self._whole(have)}
@@ -1100,6 +1117,11 @@ class Workspace:
             raise ValueError("How many they have must be a whole number")
         return int(have)
 
+    def _enough(self, have: float) -> int:
+        if have < 1:
+            raise ValueError("If they don't have this clamp, take it out of the workshop instead")
+        return self._whole(have)
+
     def _supply(self, state: dict, name: str) -> tuple[list, dict]:
         for entries in (state["materials"], state["screws"]):
             for entry in entries:
@@ -1108,12 +1130,20 @@ class Workspace:
         raise ValueError(f"There is no wood or screws called {name!r}")
 
     @_action(
-        "Say how many boards or screws of a kind the person has. 0 means that they can buy it.",
+        "Say how many boards, screws or clamps of a kind the person has. 0 boards or screws means that they can buy them.",
         {"name": _NAME, "have": _HAVE}, ("name", "have"),
     )
     def set_amount(self, name: str, have: float) -> str:
         with self._lock:
             state = self._copy()
+            tool = next((e for e in state["tools"] if e["name"] == name), None)
+            if tool is not None:
+                if "have" not in tool:
+                    raise ValueError(f"Only clamps, wood and screws are counted. To have another {tool['kind']}, add it as a tool")
+                tool["have"] = self._enough(have)
+                state["refused"] = [what for what in state["refused"] if tool["kind"] not in what.split(" or ")]
+                self._commit(state)
+                return self._summary(f"They have {tool['have']} of {name!r}.")
             entries, entry = self._supply(state, name)
             entry["have"] = self._whole(have)
             if entries is state["materials"]:
@@ -1221,7 +1251,7 @@ class Workspace:
         tool = tool_shelf.make_tool(entry, self.models)
         return self._picture(
             tool.name, (json.dumps(entry["sizes"]).encode(), tool.cad.read_bytes()),
-            lambda: tool_item(tool, vector(0, 0, 0)), TOOL_PICTURE,
+            lambda: tool_item(tool, vector(0, 0, 0)),
         )
 
     def board_picture(self, **sizes) -> str:
@@ -1250,16 +1280,14 @@ class Workspace:
             raise ValueError("That isn't in the workshop any more")
         return scene.mesh_bytes(found.mesh())
 
-    def _picture(
-        self, label: str, made_from: tuple[bytes, ...], item: Callable[[], Item], size: tuple[int, int] = (132, 88),
-    ) -> str:
+    def _picture(self, label: str, made_from: tuple[bytes, ...], item: Callable[[], Item]) -> str:
         """Draw something small. That is slow, so keep it until what it's made from changes."""
-        parts = (label.encode(), repr(size).encode(), *made_from, _STYLE)
+        parts = (label.encode(), repr(PICTURE).encode(), *made_from, _STYLE)
         key = hashlib.sha256(b"".join(hashlib.sha256(part).digest() for part in parts)).hexdigest()[:32]
         path = self.folder / "pictures" / f"{key}.svg"
         with self._picture_lock:
             if not path.exists():
-                picture = Scene([item()]).svg(*size, label, margin=8, background=WHITE, smallest=30)
+                picture = Scene([item()]).svg(*PICTURE, label, margin=8, background=WHITE, smallest=30)
                 _save(path, picture.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ', 1))
             return path.read_text(encoding="utf-8")
 
@@ -1339,9 +1367,10 @@ class Workspace:
                 },
                 "jobs": [
                     {
-                        "title": title, "uses_all": job == "bench", "chosen": state["chosen"].get(job),
+                        "title": title, "uses_all": job in tool_shelf.USES_ALL, "several": job == "bench", "counted": job in tool_shelf.COUNTED,
+                        "kinds": [kind for kind, one in tool_shelf.JOB_OF.items() if one == job], "chosen": state["chosen"].get(job),
                         "tools": [
-                            {"name": e["name"], "kind": e["kind"],
+                            {"name": e["name"], "kind": e["kind"], "have": e.get("have"),
                              "sizes": [
                                  {"text": text, "value": {**tool_shelf.usual_sizes(e["kind"]), **e["sizes"]}[size]}
                                  for size, text in tool_shelf.size_names(e["kind"]).items()
@@ -1354,10 +1383,15 @@ class Workspace:
                 ],
                 "materials": state["materials"], "screws": state["screws"], "woods": list(SPECIES),
                 "common_wood": [{"name": name, **sizes} for name, sizes in supplies.COMMON.items()],
+                "common_screws": [{"diameter": diameter, "length": length} for diameter, length in supplies.COMMON_SCREWS],
                 "workshop_file": str(self._workshop_file),
                 "not_owned": self._not_owned(state),
+                "sections": [
+                    {"title": title, "about": about, "kinds": [kind for kind, job in tool_shelf.JOB_OF.items() if job in jobs]}
+                    for title, about, jobs in tool_shelf.SECTIONS
+                ],
                 "kinds": [
-                    {"name": kind, "use": tool_shelf.KINDS[kind].use, "sizes": [
+                    {"name": kind, "several": tool_shelf.JOB_OF[kind] == "bench", "use": tool_shelf.KINDS[kind].use, "sizes": [
                         {"name": size, "text": text, "usual": tool_shelf.usual_sizes(kind)[size]}
                         for size, text in tool_shelf.size_names(kind).items()
                     ]}

@@ -3,6 +3,40 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## Clamps are counted, and steps use no more than there are (2026-12-29)
+
+- **Decision:** each kind of clamp has a `count`. Two joints glued together use two alike, or one each of
+  two kinds. With one clamp, it holds the first joint until a screw does, then moves to the next. If that
+  can't work, as with glue alone, `missing_tools` asks for another. A table holds wood with one or two.
+- **Why:** a booklet that needs more clamps than someone has can't be followed. Work saved before this
+  counts as two, because that is what booklets assumed.
+- **Left out:** counting other tools, more than two clamps at once, holding wood on a table with two
+  different kinds, and drawing each clamp in the workshop.
+
+## Wood and screws have cards (2026-12-29)
+
+- **Decision:** "+ Wood" and "+ Screws" open boxes like the one for tools. What someone has or will buy
+  comes first, with its amount and how many the design uses. Common sizes to add come after.
+- **Why:** it is one way to choose everything, and shows what is left to buy at a glance.
+- **Left out:** correcting a size after adding it. Take it out and add it again.
+
+## Tools are chosen from cards in sections (2026-12-29)
+
+- **Decision:** "+ Tools" opens every tool as a picture, grouped into sections such as Clamps.
+  Choosing one adds it, and choosing it again takes it out. It replaces a drop-down list and a
+  separate list of tools you could add.
+- **Why:** beginners recognise a picture before a name, and sections leave room for more tools.
+- **Left out:** searching.
+
+## People may have several kinds of clamp (2026-12-29)
+
+- **Decision:** a quick-release clamp joins the F-clamp, in 300 mm and 450 mm sizes. Each join uses the
+  first clamp in the toolbox that reaches. `join` only refuses glue if no usual clamp could reach. If
+  one could but isn't in the toolbox, the design is drawn and `missing_tools` asks for it.
+- **Why:** thick joints need a wider clamp, and taking a tool out of a workshop shouldn't break a design.
+  Both sizes share one model with a stretched bar. It is a general design, not a copy of a brand's.
+- **Left out:** using a quick-release clamp to push things apart.
+
 ## The workshop is one place for everything you have (2026-12-29)
 
 - **Decision:** wood and screws moved into the Workshop tab, beside the tools, and it is now a live 3D
@@ -34,7 +68,7 @@ left out. Newest first.
   last, and if there is no room to drill at all, the glue must set first.
 - **Why:** parts slide on wet glue as soon as you drill. Marking now comes before gluing, so
   that there is less to do while it is wet.
-- **Left out:** clamps of other sizes, clamping at an angle, and scrap wood to spread the load.
+- **Left out:** clamps of other sizes (since added), clamping at an angle, and scrap wood to spread the load.
 
 ## Lettering is Comic Mono (2026-12-29)
 
