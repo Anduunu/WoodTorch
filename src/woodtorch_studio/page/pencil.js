@@ -70,7 +70,7 @@ void main() {
 const SCENE_FRAGMENT = `#version 300 es
 precision highp float;
 in vec3 world; in vec3 onBoard; flat in vec3 facing; flat in vec3 paint; flat in float pick;
-uniform float item; uniform bool wood; uniform vec3 size; uniform vec3 towards; uniform float clash, fade;
+uniform float item; uniform bool wood, toBuy; uniform vec3 size; uniform vec3 towards; uniform float clash, fade;
 layout(location = 0) out vec4 colour; layout(location = 1) out vec4 surface; layout(location = 2) out vec4 place;
 
 // How dark the grain is, as in _grain in render.py.
@@ -88,22 +88,29 @@ float grain(vec3 p) {
 void main() {
   vec3 n = dot(facing, towards) < 0.0 ? -facing : facing;
   vec3 tinted = mix(paint, vec3(0.90, 0.30, 0.22), clash);
-  tinted = mix(tinted, vec3(${WHITE}), fade);
-  colour = vec4(tinted, wood ? grain(onBoard) * (1.0 - fade) : 0.0);
-  surface = vec4(n, pick * 2.0 + (wood ? 1.0 : 0.0));
+  tinted = mix(tinted, vec3(${WHITE}), toBuy ? 0.8 : fade);
+  colour = vec4(tinted, wood && !toBuy ? grain(onBoard) * (1.0 - fade) : 0.0);
+  surface = vec4(n, pick * 4.0 + (toBuy ? 2.0 : wood ? 1.0 : 0.0));
   place = vec4(world, item);
 }`;
 
 const PAGE_VERTEX = `#version 300 es
 void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }`;
 
-// Finds edges: red is every line, and green is the outline of what is selected.
+// Finds edges: red is every line, and green is the outline of what is selected. Things that
+// aren't owned yet have dashed lines, which are measured along the thing so that they stay still.
 const LINES_FRAGMENT = `#version 300 es
 precision highp float;
-uniform sampler2D surfaces, places; uniform int thin, thick; uniform float pixel, chosen, chosenPick;
+uniform sampler2D surfaces, places; uniform int thin, thick; uniform float pixel, dash, chosen, chosenPick;
+uniform vec3 towards;
 out vec4 found;
 bool isChosen(vec4 surface, vec4 place) {
-  return chosen > 0.5 && place.w == chosen && (chosenPick < 0.5 || floor(surface.w / 2.0) == chosenPick);
+  return chosen > 0.5 && place.w == chosen && (chosenPick < 0.5 || floor(surface.w / 4.0) == chosenPick);
+}
+bool drawn(vec4 s, vec4 p, vec4 s2, vec4 p2) {
+  bool nearer = p2.w < 0.5 || (p.w > 0.5 && dot(p.xyz - p2.xyz, towards) >= 0.0);
+  vec4 surface = nearer ? s : s2, place = nearer ? p : p2;
+  return mod(floor(surface.w / 2.0), 2.0) < 0.5 || fract(dot(place.xyz, vec3(1.0)) / dash) < 0.55;
 }
 void main() {
   ivec2 here = ivec2(gl_FragCoord.xy), last = textureSize(places, 0) - 1;
@@ -115,12 +122,14 @@ void main() {
     bool wide = i > 7;
     ivec2 there = clamp(here + way * (wide ? thick : thin), ivec2(0), last);
     vec4 s2 = texelFetch(surfaces, there, 0), p2 = texelFetch(places, there, 0);
-    if (p.w != p2.w) line = 1.0;
+    bool edge = false;
+    if (p.w != p2.w) edge = true;
     else if (!wide && p.w > 0.5) {
       float same = dot(s.xyz, s2.xyz);
       // A crease, or a step between two surfaces that face the same way.
-      if (same < 0.9 || abs(dot(s.xyz, p.xyz - p2.xyz)) > 1.5 * pixel + 0.2) line = 1.0;
+      edge = same < 0.9 || abs(dot(s.xyz, p.xyz - p2.xyz)) > 1.5 * pixel + 0.2 || floor(s.w / 4.0) != floor(s2.w / 4.0);
     }
+    if (edge && drawn(s, p, s2, p2)) line = 1.0;
     if (mine != isChosen(s2, p2)) red = 1.0;
   }
   found = vec4(line, red, 0.0, 1.0);
@@ -181,7 +190,7 @@ void main() {
   vec2 p = vec2(gl_FragCoord.x, page.y * dots - gl_FragCoord.y) / dots, at = gl_FragCoord.xy / (page * dots);
   vec4 colour = texture(colours, at), surface = texture(surfaces, at), place = texture(places, at);
   vec3 picture = colour.rgb;
-  if (place.w > 0.5) {
+  if (place.w > 0.5 && mod(floor(surface.w / 2.0), 2.0) < 0.5) {
     float shade = min(0.55 * (1.0 - max(dot(surface.xyz, sun), 0.0)) + 0.75 * inShadow(place.xyz, surface.xyz), 1.0);
     if (mod(surface.w, 2.0) > 0.5) {
       // Coloured pencil skips over the roughness of the paper.
@@ -213,6 +222,9 @@ export class Sketch {
     this.canvas = canvas;
     this.gl = gl;
     this.items = [];
+    this.given = [];
+    this.models = new Map(); // Meshes that have been fetched, by their look. null while on its way.
+    this.changed = () => {}; // Called when something more has arrived to draw.
     this.fadeWood = false; // While a rough idea is sketched over it.
     this.programs = {
       scene: this._program(SCENE_VERTEX, SCENE_FRAGMENT), shadow: this._program(SHADOW_VERTEX, SHADOW_FRAGMENT),
@@ -288,19 +300,61 @@ export class Sketch {
   /** Replace everything in the scene with items from the Studio's view. */
   setItems(items) {
     const { gl } = this;
-    for (const item of this.items) { gl.deleteVertexArray(item.shape); item.data.forEach((b) => gl.deleteBuffer(b)); }
-    this.items = items.map((item, index) => this._item(item, index + 1));
+    for (const item of this.items) {
+      if (item.shared) continue;
+      gl.deleteVertexArray(item.shape);
+      item.data.forEach((b) => gl.deleteBuffer(b));
+    }
+    this.given = items;
+    this.items = items.flatMap((item, index) => this._items(item, index + 1));
   }
 
-  _item(item, number) {
-    const { gl } = this, wood = item.group === "wood";
+  /** What to draw for one thing. A bundle of boards is several, which share a number. */
+  _items(item, number) {
+    if (item.group !== "kept") return [this._item(item, number)];
+    const more = { place: placed(...item.spot), toBuy: item.to_buy };
+    if (!item.mesh) return item.boards.map((corners, i) => Object.assign(this._item({ ...item, corners }, number, i + 1), more));
+    const model = this.models.get(item.mesh);
+    if (model) return [{ name: item.name, group: item.group, number, shared: true, board: null, change: null, clash: false, ...model, ...more }];
+    if (model === undefined) this._fetch(item.mesh);
+    return [];
+  }
+
+  /** Fetch a mesh once. The server sends 11 numbers for each triangle: see mesh_bytes in scene.py. */
+  async _fetch(look) {
+    this.models.set(look, null);
+    try {
+      const response = await fetch(`/api/mesh?look=${encodeURIComponent(look)}`);
+      if (!response.ok) throw new Error(response.statusText);
+      const rows = new Float32Array(await response.arrayBuffer()), count = rows.length / 11;
+      const points = new Float32Array(count * 9), colours = new Float32Array(count * 9), owners = new Float32Array(count * 3);
+      const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < count; i++) {
+        for (let k = 0; k < 9; k++) {
+          const v = rows[i * 11 + k], axis = k % 3;
+          points[i * 9 + k] = v;
+          colours[i * 9 + k] = WHITE[axis] * rows[i * 11 + 9];
+          low[axis] = Math.min(low[axis], v);
+          high[axis] = Math.max(high[axis], v);
+        }
+        owners.fill(rows[i * 11 + 10], i * 3, i * 3 + 3);
+      }
+      const ends = [low, high], corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [ends[i & 1][0], ends[(i >> 1) & 1][1], ends[i >> 2][2]]);
+      this.models.set(look, { ...this._shape(points, colours, owners), corners });
+      this.setItems(this.given);
+      this.changed();
+    } catch { this.models.delete(look); } // It will be asked for again after the next change.
+  }
+
+  _item(item, number, body = 0) {
+    const wood = Boolean(item.corners);
     let points = [], owners = [], colours = [], board = null;
     if (wood) {
       const c = item.corners;
       QUADS.forEach((quad, face) => {
         for (const i of [0, 1, 2, 0, 2, 3]) {
           points.push(...c[quad[i]]);
-          owners.push(0);
+          owners.push(body);
           colours.push(...(face > 3 ? WOOD_END : WOOD));
         }
       });
@@ -313,11 +367,18 @@ export class Sketch {
       const tone = TONES[item.group];
       for (let i = 0; i < points.length / 3; i++) colours.push(...WHITE.map((v, k) => v * tone[k]));
     }
-    const normals = [];
+    const corners = [];
+    for (let i = 0; i < points.length; i += 3) corners.push(points.slice(i, i + 3));
+    return { name: item.name, group: item.group, number, ...this._shape(points, colours, owners), corners, board, place: null, change: null, clash: false };
+  }
+
+  /** Put triangles on the graphics card. */
+  _shape(points, colours, owners) {
+    const { gl } = this, normals = new Float32Array(points.length);
     for (let i = 0; i < points.length; i += 9) {
-      const [a, b, c] = [0, 3, 6].map((o) => points.slice(i + o, i + o + 3));
+      const [a, b, c] = [0, 3, 6].map((o) => [points[i + o], points[i + o + 1], points[i + o + 2]]);
       const normal = unit(cross(add(b, a, -1), add(c, a, -1)));
-      normals.push(...normal, ...normal, ...normal);
+      for (let k = 0; k < 9; k++) normals[i + k] = normal[k % 3];
     }
     const shape = gl.createVertexArray(), data = [];
     gl.bindVertexArray(shape);
@@ -328,9 +389,7 @@ export class Sketch {
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i, size, gl.FLOAT, false, 0, 0);
     });
-    const corners = [];
-    for (let i = 0; i < points.length; i += 3) corners.push(points.slice(i, i + 3));
-    return { name: item.name, group: item.group, number, shape, data, count: points.length / 3, corners, board, change: null, clash: false };
+    return { shape, data, count: points.length / 3 };
   }
 
   find(name, group) { return this.items.find((item) => item.name === name && item.group === group); }
@@ -371,9 +430,9 @@ export class Sketch {
     const sun = unit(LIGHT), sunRight = unit(cross([0, 0, 1], sun)), sunUp = cross(sun, sunRight);
     let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
     for (const item of this.items) {
-      const shift = (item.change || NO_CHANGE).shift;
+      const change = item.change || item.place;
       for (const corner of item.corners) {
-        const p = item.change && item.change.linear === NO_CHANGE.linear ? add(corner, shift) : corner;
+        const p = change ? moved(change, corner) : corner;
         const [x, y] = [dot(p, sunRight), dot(p, sunUp)];
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
       }
@@ -387,7 +446,8 @@ export class Sketch {
     gl.useProgram(this.programs.shadow.program);
     this._set("shadow", light);
     for (const item of seen) {
-      const change = item.change || NO_CHANGE;
+      if (item.toBuy) continue; // It isn't there yet.
+      const change = item.change || item.place || NO_CHANGE;
       this._set("shadow", { change: change.linear, shift: change.shift });
       gl.bindVertexArray(item.shape);
       gl.drawArrays(gl.TRIANGLES, 0, item.count);
@@ -403,10 +463,10 @@ export class Sketch {
     gl.useProgram(this.programs.scene.program);
     this._set("scene", { right, up, towards, target: camera.target, stretch: [2 * scale / camera.width, 2 * scale / camera.height] });
     for (const item of seen) {
-      const change = item.change || NO_CHANGE, { board } = item;
+      const change = item.change || item.place || NO_CHANGE, { board } = item;
       this._set("scene", {
         change: change.linear, changeNormal: change.normal, shift: change.shift, item: item.number,
-        wood: Boolean(board), clash: item.clash ? 0.55 : 0, fade: board && this.fadeWood ? 0.72 : 0,
+        wood: Boolean(board), toBuy: Boolean(item.toBuy), clash: item.clash ? 0.55 : 0, fade: board && this.fadeWood ? 0.72 : 0,
         corner: board ? board.corner : [0, 0, 0], board: board ? board.axes : NO_CHANGE.linear, size: board ? board.size : [1, 1, 1],
       });
       gl.bindVertexArray(item.shape);
@@ -419,7 +479,7 @@ export class Sketch {
     gl.useProgram(this.programs.lines.program);
     const target = chosen && this.find(chosen.name, chosen.group);
     this._set("lines", {
-      surfaces: layers.surfaces, places: layers.places, pixel: 1 / (scale * this.zoom),
+      surfaces: layers.surfaces, places: layers.places, pixel: 1 / (scale * this.zoom), dash: 9 / scale, towards,
       chosen: target ? target.number : 0, chosenPick: chosen && chosen.part !== undefined ? chosen.part + 1 : 0,
     });
     const { places } = this.programs.lines;
@@ -450,10 +510,10 @@ export class Sketch {
       return values[3];
     };
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneBuffer);
-    const number = Math.round(read(2)), owner = Math.floor(read(1) / 2);
+    const number = Math.round(read(2)), owner = Math.floor(read(1) / 4);
     gl.readBuffer(gl.COLOR_ATTACHMENT0);
-    const item = this.items[number - 1];
-    return item ? { name: item.name, group: item.group, part: owner > 0 ? owner - 1 : undefined } : null;
+    const item = this.items.find((one) => one.number === number);
+    return item ? { name: item.name, group: item.group, part: item.group === "wall" && owner > 0 ? owner - 1 : undefined } : null;
   }
 }
 
@@ -467,3 +527,10 @@ export function stretched(turn, by, from, to) {
   return { linear, normal: both(1 / by[0], 1 / by[1], 1 / by[2]), shift: add(to, moved, -1) };
 }
 export const shifted = (shift) => ({ ...NO_CHANGE, shift });
+/** A change that turns something about z, in degrees, and then moves it. */
+export function placed(x, y, z, turn) {
+  const angle = (turn * Math.PI) / 180, [c, s] = [Math.cos(angle), Math.sin(angle)], linear = [c, s, 0, -s, c, 0, 0, 0, 1];
+  return { linear, normal: linear, shift: [x, y, z] };
+}
+/** Where a change puts a point. */
+export const moved = ({ linear, shift }, p) => [0, 1, 2].map((i) => linear[i] * p[0] + linear[3 + i] * p[1] + linear[6 + i] * p[2] + shift[i]);

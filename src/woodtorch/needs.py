@@ -7,8 +7,9 @@ drawing anything, so they are quick enough to check after every change to a desi
 
 from __future__ import annotations
 
-from collections.abc import Collection
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
 
 from torch import Tensor
 
@@ -31,6 +32,18 @@ class Missing:
     def __str__(self) -> str:
         some = "some" if self.job == "glue" else "a"
         return f"This needs {some} {' or '.join(self.tools)}, {self.why}. {self.instead}"
+
+
+@dataclass(frozen=True)
+class Supplies:
+    """What someone already has, so that they needn't buy it.
+
+    ``boards`` holds names from the project's ``stock``. ``screws`` says how many they have
+    of each diameter and length, such as ``{(4, 40): 25}``.
+    """
+
+    boards: Collection[str] = ()
+    screws: Mapping[tuple[float, float], int] = field(default_factory=dict)
 
 
 _MISSING = {one.job: one for one in (
@@ -97,6 +110,14 @@ def tools_needed(project: Project) -> set[str]:
             needed |= {"glue", "clamp"} if connection.glued else set()
             needed |= {"tape", "pencil", "drill", "screwdriver"} if connection.screws else set()
     return needed
+
+
+def screws_needed(project: Project) -> Counter[tuple[float, float]]:
+    """How many screws of each diameter and length."""
+    return Counter(
+        (number(screw.params[4]), number(screw.params[3]))
+        for step in project.joins for connection in step.connections for screw in connection.screws
+    )
 
 
 def missing_tools(project: Project, owned: Collection[str] | None = None) -> list[Missing]:

@@ -10,6 +10,7 @@ from shelves import build
 from woodtorch import Suitability, Table
 from woodtorch.guides import make_cards
 from woodtorch.instructions import instructions_html
+from woodtorch.needs import Supplies, screws_needed
 from woodtorch.project import CutStep
 
 
@@ -109,9 +110,13 @@ def test_a_table_needs_clamps():
 
 def test_the_front_of_the_booklet(shelves):
     """Everyday tools are listed once, and wood by what the person calls it."""
-    page = instructions_html(shelves, {"batten 1": "1x2", "batten 2": "1x2"})
+    have = Supplies({"batten 1"}, {(4, 35): 5})
+    page = instructions_html(shelves, {"batten 1": "1x2", "batten 2": "1x2"}, have)
     front, *steps = unescape(page).split('<section class="step"')
-    assert "2× pine board</b><p><i>1x2</i></p>" in front
+    taken, bought = front.split("Take from your workshop")[1].split("Your tools")[0].split("What to buy")
+    assert all("1× pine board</b><p><i>1x2</i></p>" in part for part in (taken, bought))
+    assert "5× wood screw" in taken and f"{screws_needed(shelves)[4, 35] - 5}× wood screw" in bought
+    assert "wood glue" in taken and "wood glue" not in bought
     beside_you, also_needed = front.split("Keep these beside you")[1].split("You'll also need")
     for name in ("tape measure", "pencil", "try square", "ruler"):
         assert f"<b>{name}</b>" in beside_you

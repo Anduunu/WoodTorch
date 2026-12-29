@@ -41,6 +41,8 @@ button.main:hover:enabled{background:#a3210f}
 .details{position:absolute;left:10px;top:10px;width:238px;max-height:calc(100% - 20px);overflow:auto;background:var(--card);border:1.5px solid var(--ink);border-radius:12px 9px 13px 8px;padding:12px}
 .details .row{margin-top:10px}
 .details p{font-size:14px;margin-top:6px}
+.details .size{color:var(--soft)}.details .safe{color:#a3210f}
+.details h3{overflow-wrap:anywhere}
 .details .close{float:right;padding:0;width:28px;height:28px;line-height:1}
 .field{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:14px}
 .field span{flex:1;overflow-wrap:anywhere}
@@ -73,6 +75,8 @@ input,select,textarea{font:inherit;color:inherit;background:#fff;border:1px soli
 [inert]{opacity:.4}
 .message{position:fixed;z-index:5;left:50%;top:76px;transform:translateX(-50%);max-width:min(520px,90%);background:#fdeae6;border:1.5px solid var(--red);border-radius:8px;padding:8px 14px}
 .things button{padding:3px 10px;font-size:14px}
+.things b{font:600 21px/1 var(--hand);margin-left:8px}.things b:first-child{margin-left:0}
+.things .to-buy{border-style:dashed;color:var(--soft)}
 .warn,.note,.good{border-radius:8px;padding:8px 12px;margin-top:8px}
 .warn{background:#fdeae6}.note{background:var(--shade)}.good{background:#e8f3ea}
 .warn b{color:#a3210f}.good b{color:#1f7a3d}
@@ -88,29 +92,21 @@ input,select,textarea{font:inherit;color:inherit;background:#fff;border:1px soli
 .said code{font-size:13px;overflow-wrap:anywhere}
 #ask{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
 #ask textarea{resize:vertical;width:100%}
+.ask{border:1.5px solid var(--ink);border-radius:12px 9px 13px 8px;background:#fff;padding:10px 12px;margin-bottom:10px;font-size:14px}
+.ask img{float:right;width:96px;height:64px;margin-left:8px}
+.ask h3{margin-bottom:4px}
+.ask .field input{width:64px}
+.ask .row{margin-top:10px;clear:right}
 .about{grid-column:1/-1;font-size:14px;color:var(--soft)}
-
-.jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:12px}
-.job{border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
-.job img{display:block;width:132px;height:88px;margin:2px auto}
-.job select{width:100%;margin-top:4px}
-.job p{font-size:14px;margin-top:6px}.job .safe{color:#a3210f}
-.job .size{color:var(--soft)}
-.job button{margin-top:8px;font-size:14px;padding:3px 9px}
 
 .tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
 .tool{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:12px 9px 13px 8px;padding:12px;background:#fffdf8}
 .tool img{display:block;width:100%;height:auto;aspect-ratio:3/2;margin:4px 0 8px}
-.tool .job-name{color:var(--soft);font-size:14px}
 .tool h3{overflow-wrap:anywhere}
-.tool p{font-size:14px;margin-top:5px}.tool .safe{color:#a3210f}.tool .size,.tool .kind{color:var(--soft)}
+.tool p{font-size:14px;margin-top:5px}
 .tool .row{margin-top:auto;padding-top:10px}
 .tool button{font-size:14px;padding:4px 10px}
 .tool.spare{opacity:.9;border-style:dashed}.tool.spare img{opacity:.55}
-#more{margin-top:22px}
-.scene{position:relative;margin:10px 0 18px;min-height:120px}
-.scene img{display:block;width:100%;max-width:1000px;height:auto;margin:0 auto}
-.scene figcaption{position:absolute;left:0;top:0;margin:0;font:600 23px/1 var(--hand)}
 .saved{margin-bottom:0}.saved span{overflow-wrap:anywhere}
 .warn .row{margin-top:8px}.warn button{font-size:14px}
 #tool-preview{display:block;margin:12px auto 0}
