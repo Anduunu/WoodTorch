@@ -1,0 +1,82 @@
+/* Styles for the Studio. The look, colours and sizes follow booklet.css, so keep them alike.
+   Handwriting is for short things. Advice, problems and numbers stay in plain type. */
+@font-face{font-family:"Caveat";font-weight:400 700;src:url(caveat.woff) format("woff")}
+:root{color-scheme:light;--paper:#faf6ec;--card:#fffdf8;--ink:#33302e;--soft:#6b635c;--line:#cfc5b4;--red:#c42a1a;
+--shade:#f3ebda;--edge:#b9a98d;--hand:"Caveat","Segoe Print","Bradley Hand",cursive}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{font:16px/1.4 system-ui,"Segoe UI",sans-serif;color:var(--ink);background:var(--paper);margin:0 auto;max-width:1700px;padding:14px 18px 40px}
+h1,h2,h3{font-family:var(--hand);font-weight:600;line-height:1.1;margin:0}
+h1{font-size:42px}h2{font-size:32px}h3{font-size:26px}
+p{margin:0}
+header,.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.end{justify-content:flex-end}
+main{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:18px;margin-top:10px;align-items:start}
+section{background:var(--card);border:1.5px solid var(--ink);border-radius:14px 10px 16px 9px;padding:14px}
+.wide{grid-column:1/-1}
+button{font:inherit;color:inherit;cursor:pointer;background:var(--card);border:1px solid var(--edge);border-radius:8px;padding:6px 12px}
+button:hover:enabled{background:var(--shade)}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red)}
+button.main{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+button.main:hover:enabled{background:#a3210f}
+:focus-visible{outline:3px solid #2c6fbb;outline-offset:2px}
+.tips{color:var(--soft);font-size:14px;margin:8px 0}
+
+.window{position:relative;height:clamp(420px,66vh,820px);margin-top:10px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#faf6ec}
+.window canvas,.window>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.window canvas{touch-action:none;cursor:grab}
+.window canvas.moving{cursor:grabbing}.window canvas.over{cursor:move}
+.window>svg{pointer-events:none}
+.window>svg text{font-family:var(--hand);font-weight:600}
+.window>svg .handle{pointer-events:all;touch-action:none}
+.views{position:absolute;right:10px;top:10px;gap:5px}
+.views button{padding:4px 9px;font-size:14px}
+.details{position:absolute;left:10px;top:10px;width:238px;max-height:calc(100% - 20px);overflow:auto;background:var(--card);border:1.5px solid var(--ink);border-radius:12px 9px 13px 8px;padding:12px}
+.details .row{margin-top:10px}
+.details p{font-size:14px;margin-top:6px}
+.details .close{float:right;padding:0;width:28px;height:28px;line-height:1}
+.field{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:14px}
+.field span{flex:1;overflow-wrap:anywhere}
+.field input{width:78px;text-align:right}
+.field i{font-style:normal;color:var(--soft);width:24px}
+input,select,textarea{font:inherit;color:inherit;background:#fff;border:1px solid var(--edge);border-radius:7px;padding:4px 7px}
+.details>input{width:calc(100% - 36px);font:600 24px/1.1 var(--hand);border-color:transparent;background:transparent;padding:0 4px}
+.details>input:hover,.details>input:focus{border-color:var(--edge);background:#fff}
+.empty{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);width:min(430px,calc(100% - 30px));text-align:center;background:var(--card);border:1.5px dashed var(--edge);border-radius:12px;padding:12px 16px}
+.empty p{font:600 23px/1.15 var(--hand);margin-bottom:10px}
+.message{position:absolute;left:50%;top:56px;transform:translateX(-50%);max-width:min(520px,90%);background:#fdeae6;border:1.5px solid var(--red);border-radius:8px;padding:8px 14px}
+.things button{padding:3px 10px;font-size:14px}
+.warn,.note,.good{border-radius:8px;padding:8px 12px;margin-top:8px}
+.warn{background:#fdeae6}.note{background:var(--shade)}.good{background:#e8f3ea}
+.warn b{color:#a3210f}.good b{color:#1f7a3d}
+.note ul{margin:4px 0 0;padding-left:20px;font-size:14px}
+
+.chat{display:flex;flex-direction:column;height:clamp(520px,calc(66vh + 140px),960px)}
+.said{flex:1;overflow:auto;margin:10px 0;display:flex;flex-direction:column;gap:10px;padding-right:4px}
+.said>div{max-width:92%;border-radius:12px;padding:8px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.said .helper{background:var(--shade);align-self:flex-start}
+.said .you{border:1px solid var(--edge);background:#fff;align-self:flex-end}
+.said .doing{color:var(--soft);font:600 20px/1.1 var(--hand);padding:0 4px}
+.said .problem{background:#fdeae6}
+.said code{font-size:13px;overflow-wrap:anywhere}
+#ask{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
+#ask textarea{resize:vertical;width:100%}
+.about{grid-column:1/-1;font-size:14px;color:var(--soft)}
+
+.jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:12px}
+.job{border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
+.job img{display:block;width:132px;height:88px;margin:2px auto}
+.job select{width:100%;margin-top:4px}
+.job p{font-size:14px;margin-top:6px}.job .safe{color:#a3210f}
+.job .size{color:var(--soft)}
+.job button{margin-top:8px;font-size:14px;padding:3px 9px}
+dialog{border:1.5px solid var(--ink);border-radius:14px 10px 16px 9px;background:var(--card);color:inherit;padding:18px;width:min(440px,94vw)}
+dialog::backdrop{background:rgba(51,48,46,.35)}
+dialog label{display:block;margin-top:12px}
+dialog label>select,dialog label>input{display:block;width:100%;margin-top:4px}
+dialog .field{margin-top:10px;font-size:16px}
+dialog details{margin:14px 0}dialog details p{font-size:14px;margin:6px 0}
+dialog .row{margin-top:14px}
+@media (max-width:1000px){main{grid-template-columns:minmax(0,1fr)}.chat{height:520px}}
+@media (max-width:640px){.details{top:auto;bottom:8px;max-height:46%;width:calc(100% - 20px)}.tips{display:none}}

@@ -193,10 +193,14 @@ def contacts(
     Each value says which batch items touch. Pairs that never touch are left out.
     This doesn't detect boards that pass through each other.
     """
-    faces_a, faces_b = a.faces, b.faces
-    pairs = {
-        (name_a, name_b): touching(face_a, face_b, tolerance)
-        for name_a, face_a in faces_a.items()
-        for name_b, face_b in faces_b.items()
+    # Compare all the faces at once, in two extra dimensions, because it is much faster.
+    index = [list(corners) for corners in _FACES.values()]
+    every_a = Face(a.corners[..., index, :].unsqueeze(-3), a.rotation[..., None, None, :, 0])
+    every_b = Face(b.corners[..., index, :].unsqueeze(-4), b.rotation[..., None, None, :, 0])
+    result = touching(every_a, every_b, tolerance)
+    return {
+        (name_a, name_b): result[..., i, j]
+        for i, name_a in enumerate(_FACES)
+        for j, name_b in enumerate(_FACES)
+        if bool(result[..., i, j].any())
     }
-    return {names: result for names, result in pairs.items() if bool(result.any())}

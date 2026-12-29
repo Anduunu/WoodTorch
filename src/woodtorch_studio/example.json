@@ -1,0 +1,90 @@
+{
+  "name": "Two shelves on triangular frames",
+  "sizes": {
+    "width": 600,
+    "height": 700,
+    "depth": 250,
+    "lower_shelf_height": 200,
+    "lower_shelf_depth": 194,
+    "upper_shelf_height": 430,
+    "upper_shelf_depth": 144,
+    "thickness": 20,
+    "batten": 40,
+    "slope": "atan2(height, depth - batten) + asin(batten / hypot(height, depth - batten))",
+    "lower_rail_top": "lower_shelf_height - thickness",
+    "upper_rail_top": "upper_shelf_height - thickness",
+    "lower_rail_front": "lower_rail_top / tan(slope)",
+    "upper_rail_front": "upper_rail_top / tan(slope)",
+    "top_block_front": "height / tan(slope)",
+    "lower_screw": "lower_rail_top - batten / 2",
+    "upper_screw": "upper_rail_top - batten / 2",
+    "top_screw": "height - batten / 2",
+    "back_screw": "depth - batten / 2",
+    "leg_across": "batten / sin(slope)"
+  },
+  "boards": [
+    {"name": "batten 1", "length": 2400, "width": "batten", "thickness": "thickness", "wood": "pine"},
+    {"name": "batten 2", "length": 2400, "width": "batten", "thickness": "thickness", "wood": "pine"},
+    {"name": "lower shelf board", "length": 1200, "width": "lower_shelf_depth", "thickness": "thickness", "wood": "pine"},
+    {"name": "upper shelf board", "length": 1200, "width": "upper_shelf_depth", "thickness": "thickness", "wood": "pine"}
+  ],
+  "cuts": [
+    {"board": "batten 1", "piece": "upright leg", "length": "height", "times": 2},
+    {"board": "batten 1", "piece": "lower rail", "length": "depth - lower_rail_front", "times": 2},
+    {"board": "batten 1", "piece": "top block", "length": "depth - top_block_front", "times": 2},
+    {"board": "batten 1", "piece": "upper rail", "length": "depth - upper_rail_front", "times": 2},
+    {"board": "batten 2", "piece": null, "length": 10, "angle": "slope"},
+    {"board": "batten 2", "piece": "sloping leg", "length": "height / sin(slope)", "angle": "slope", "times": 2},
+    {"board": "lower shelf board", "piece": "lower shelf", "length": "width - 2 * thickness"},
+    {"board": "upper shelf board", "piece": "upper shelf", "length": "width - 2 * thickness"}
+  ],
+  "mirror": {"side": "left", "other_side": "right", "axis": "x", "at": "width / 2"},
+  "parts": [
+    {"name": "left upright leg", "piece": "upright leg", "position": ["thickness", "depth - batten", 0], "turns": [["y", -90]], "mirrored": true},
+    {"name": "left sloping leg", "piece": "sloping leg", "position": ["thickness", 0, 0], "turns": [["y", -90], ["x", "slope - 90"]], "mirrored": true},
+    {"name": "left lower rail", "piece": "lower rail", "position": ["thickness", "lower_rail_front", "lower_rail_top - batten"], "turns": [["x", 90], ["z", 90]], "mirrored": true},
+    {"name": "left top block", "piece": "top block", "position": ["thickness", "top_block_front", "height - batten"], "turns": [["x", 90], ["z", 90]], "mirrored": true},
+    {"name": "left upper rail", "piece": "upper rail", "position": ["thickness", "upper_rail_front", "upper_rail_top - batten"], "turns": [["x", 90], ["z", 90]], "mirrored": true},
+    {"name": "lower shelf", "piece": "lower shelf", "position": ["thickness", "depth - lower_shelf_depth", "lower_shelf_height - thickness"]},
+    {"name": "upper shelf", "piece": "upper shelf", "position": ["thickness", "depth - upper_shelf_depth", "upper_shelf_height - thickness"]}
+  ],
+  "joins": [
+    {
+      "section": "Make the two frames", "a": "left upright leg", "b": ["left lower rail", "left top block"], "mirrored": true,
+      "glue": true, "screw": {"length": 35, "diameter": 4},
+      "at": [["thickness", "back_screw", "lower_screw"], ["thickness", "back_screw", "top_screw"]]
+    },
+    {
+      "section": "Make the two frames", "a": "left sloping leg", "b": ["left lower rail", "left top block"], "mirrored": true,
+      "glue": true, "screw": {"length": 35, "diameter": 4},
+      "at": [
+        ["thickness", "(lower_rail_front + lower_screw / tan(slope) + leg_across) / 2", "lower_screw"],
+        ["thickness", "(top_block_front + top_screw / tan(slope) + leg_across) / 2", "top_screw"]
+      ]
+    },
+    {
+      "section": "Add the lower shelf", "a": "lower shelf", "b": "left lower rail", "mirrored": true,
+      "screw": {"length": 50, "diameter": 4},
+      "at": [
+        ["1.5 * thickness", "depth - lower_shelf_depth + 45", "lower_rail_top"],
+        ["1.5 * thickness", "depth - 45", "lower_rail_top"]
+      ]
+    },
+    {
+      "section": "Add the upper shelf", "a": ["left upright leg", "left sloping leg"], "b": "left upper rail", "mirrored": true,
+      "glue": true, "screw": {"length": 35, "diameter": 4},
+      "at": [
+        ["thickness", "back_screw", "upper_screw"],
+        ["thickness", "(upper_rail_front + upper_screw / tan(slope) + leg_across) / 2", "upper_screw"]
+      ]
+    },
+    {
+      "section": "Add the upper shelf", "a": "upper shelf", "b": "left upper rail", "mirrored": true,
+      "screw": {"length": 50, "diameter": 4},
+      "at": [
+        ["1.5 * thickness", "depth - upper_shelf_depth + 45", "upper_rail_top"],
+        ["1.5 * thickness", "depth - 45", "upper_rail_top"]
+      ]
+    }
+  ]
+}

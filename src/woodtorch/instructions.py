@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import re
 from collections import Counter
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from html import escape
 from pathlib import Path
@@ -140,7 +141,8 @@ def _tool_tiles(pictures: _Pictures, title: str, tools: list[Tool]) -> str:
         return ""
     tiles = "".join(
         f'<div class="tile">{_tool_icon(pictures, tool)}<b>{escape(tool.name)}</b>'
-        f"<p>{escape(tool.use)}</p>"
+        + (f"<p><i>{escape(tool.label)}</i></p>" if tool.label else "")
+        + f"<p>{escape(tool.use)}</p>"
         + (f'<p class="safe">{escape(tool.safety)}</p>' if tool.safety else "")
         + "</div>"
         for tool in tools
@@ -247,8 +249,13 @@ def _plan(pictures: _Pictures, project: Project, shop: Workshop, cards: list) ->
     return f'<nav class="plan" id="plan" aria-label="The plan">{page}</nav>{strips}'
 
 
-def instructions_html(project: Project) -> str:
-    """Return the instructions as a single web page."""
+def instructions_html(project: Project, shop_names: Mapping[str, str] | None = None) -> str:
+    """Return the instructions as a single web page.
+
+    ``shop_names`` says what to ask for when buying each board, such as
+    ``{"batten 1": "1x2"}``. Boards without one are described by their wood and size.
+    """
+    shop_names = shop_names or {}
     cards, shop, pictures = make_cards(project), Workshop(project), _Pictures()
     corners = torch.cat([part.corners for part in project.parts.values()])
     width, depth, height = (corners.amax(0) - corners.amin(0)).tolist()
@@ -262,13 +269,16 @@ def instructions_html(project: Project) -> str:
     tool_groups = _tool_tiles(pictures, "Keep these beside you", everyday) + _tool_tiles(
         pictures, "You'll also need" if everyday else "You'll need", others
     )
-    stock = Counter((_size(b), b.wood.name) for b in project.stock.values())
+    asked_for = {name: shop_names.get(name, "") for name in project.stock}
+    stock = Counter((_size(b), b.wood.name, asked_for[name]) for name, b in project.stock.items())
     # Long boards are shown shortened, as they would be too thin to see.
     boards = {(_size(b), b.wood.name): shortened(b) for b in project.stock.values()}
     buy = "".join(
         f'<div class="tile">{pictures.icon(f"stock {size}", piece_item(boards[size, name]))}'
-        f"<b>{count}&times; {escape(name)} board</b><p>{size}</p></div>"
-        for (size, name), count in stock.items()
+        f"<b>{count}&times; {escape(name)} board</b>"
+        + (f"<p><i>{escape(asked)}</i></p>" if asked else "")
+        + f"<p>{size}</p></div>"
+        for (size, name, asked), count in stock.items()
     )
     screws: Counter = Counter()
     for step in project.joins:

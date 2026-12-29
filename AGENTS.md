@@ -18,9 +18,11 @@ don't code, so keep the API explicit and predictable.
 Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` (straight and angled
 through cuts), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
 touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
-and `save_instructions` (a picture-led booklet). Not started: detecting boards
-that pass through each other, screws that collide, and CAD export. Update this
-section as that changes.
+and `save_instructions` (a picture-led booklet). `Room` and its shapes describe the
+space, `clashes` finds boards that pass through it or each other, and `build_project`
+makes a project from plain data. The Studio is a first version of a page for beginners.
+Not started: screws that collide, fixing to walls, and CAD export. Update this section
+as that changes.
 
 **Current milestone:** two shelves held by triangular frames, joined with screws
 and wood glue, end to end. Add only the woods, tools, joints and outputs it
@@ -41,6 +43,32 @@ needs.
   before its piece is needed.
 - **Workbench:** a tool like any other. It decides where work is done and how it is
   held: a folding bench grips the wood, and a table needs clamps.
+
+- **Room:** one corner of a room, with thick walls that a `Space`, such as an alcove, can
+  be cut into. `Box`, `Cylinder` and `Slope` are things in the way.
+- **Plan:** a project as JSON-friendly data. Numbers may be formulas of named sizes.
+
+## Studio
+
+`src/woodtorch_studio` is a local page with a 3D sketch, a chat, and lists of wood and
+tools. Its tests are in `tests/studio`.
+
+- The Studio uses `woodtorch`, never the other way round. Geometry, plans and instructions
+  belong in `src/woodtorch`, so that they work without a page.
+- Every change goes through an action in `workspace.py`, for both the page and AIs. A new
+  action with `for_ai` is automatically an MCP tool. Actions either work completely or
+  raise `ValueError` in plain English and change nothing.
+- A `Workspace` holds one person's work and shares nothing. Keep it that way: an online
+  version with sign-in is planned.
+- The wood list stores real sizes. Names such as 1x2 are only labels, because planed wood
+  is smaller. Never work out a size from a name without letting the person correct it.
+- No AI provider is built in. The chat uses an `Assistant`, which works through MCP.
+- `guide.md` teaches AIs how to design. Update it with `plan.py`.
+- `page/pencil.js` redraws `render.py` on the graphics card, so that the view can be
+  turned live. Change both together. The page has no build step and no libraries.
+- The server is only for the person's own computer. Keep its checks on `Host` and
+  `Origin`, which stop other websites from using it.
+- Put names on the page as text, never as HTML.
 
 ## Instructions
 
@@ -120,8 +148,7 @@ Use pytest. Each geometry operation needs tests for:
 - Structural or safety claims. Rating how well a connection suits a joint is in
   scope, but never suggest that a design is safe or strong enough. Any strength
   figure needs a cited source and stated assumptions.
-- The user's surroundings, such as walls and obstacles, for now. This is a key
-  future feature, but designs currently sit in open space.
+- Fixing wood to walls, and rooms with more than one corner, for now.
 - Neural networks, optimisers and uncertainty modelling, for now.
 - Power tools and non-wood processes, for now. Avoid blocking them, but don't
   build abstractions for them yet.

@@ -3,6 +3,27 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## The Studio is a separate package (2026-12-29)
+
+- **Decision:** the page for designing without code is `src/woodtorch_studio`. It uses
+  `woodtorch`, which never imports it. Rooms, clashes and plans are in `woodtorch`.
+- **Why:** people who write code don't need a page, and the page may later run online.
+- **Left out:** a separate install, until the Studio needs its own dependencies.
+
+## AIs join in through MCP (2026-12-29)
+
+- **Decision:** the Studio is an MCP server, and its chat takes any `Assistant`. The page
+  and AIs change a design through the same actions.
+- **Why:** people can use the AI they already have, and nothing works for only one of them.
+- **Left out:** a built-in AI provider, and signing in, until there is an online version.
+
+## Wood is listed by its real size (2026-12-29)
+
+- **Decision:** people list the wood they can buy. A name such as 1x2 is a label that
+  fills in the usual US size, which they can correct.
+- **Why:** planed wood is smaller than its name, and differs between countries.
+- **Left out:** usual sizes for other countries, and counting how much someone has.
+
 ## The booklet opens with a plan (2026-12-29)
 
 - **Decision:** the first screen shows the piece growing, one picture for each join,

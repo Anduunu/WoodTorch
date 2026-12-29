@@ -118,6 +118,8 @@ def tool_item(
     for label, mesh in load_model(tool.cad).items():
         if label in hide:
             continue
+        if tool.model_scale != (1.0, 1.0, 1.0):
+            mesh = replace(mesh, triangles=mesh.triangles * vector(*tool.model_scale))
         for start, offset in (slide or {}).items():
             if label.startswith(start):
                 mesh = mesh.moved(offset)

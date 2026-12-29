@@ -3,9 +3,12 @@
 Every tool has its own CAD model, a STEP file in millimetres. The model's origin
 is the point that does the work, such as the tip of a drill bit, and +z points
 away from the wood. To add a brand's tool, subclass the general one and set
-``cad``, or pass ``cad="path/to/model.step"``.
+``cad``, or describe your own: ``Drill(label="My drill", length=180)``. Any tool
+also takes ``cad="path/to/model.step"``.
 """
 
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,7 +28,8 @@ class Tool:
     Subclasses set ``name``, ``use`` (how to use it, in a sentence), ``cad`` and,
     if there is something to watch out for, ``safety``. Set ``everyday`` for tools
     that are always to hand. The booklet lists those once, at the front, instead of
-    on every step.
+    on every step. ``sizes`` describes any attributes, in millimetres, that differ
+    from one real tool to another.
     """
 
     name: str
@@ -33,10 +37,26 @@ class Tool:
     safety: str = ""
     everyday: bool = False
     cad: Path
+    label: str = ""  # What its owner calls it.
+    sizes: Mapping[str, str] = {}
 
-    def __init__(self, *, cad: str | Path | None = None) -> None:
+    def __init__(self, *, cad: str | Path | None = None, label: str = "", **sizes: float) -> None:
         if cad is not None:
             self.cad = Path(cad)
+        if label:
+            self.label = label
+        for name, value in sizes.items():
+            if name not in self.sizes:
+                known = ", ".join(self.sizes) or "none"
+                raise ValueError(f"A {self.name} has no size called {name!r}. Its sizes: {known}")
+            if not (math.isfinite(value) and value > 0):
+                raise ValueError(f"The {self.sizes[name].lower()} must be more than zero")
+            setattr(self, name, float(value))
+
+    @property
+    def model_scale(self) -> tuple[float, float, float]:
+        """How much to stretch the CAD model, so that it is drawn at its real size."""
+        return (1.0, 1.0, 1.0)
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}()"
@@ -82,6 +102,7 @@ class Drill(Tool):
     safety = "Wear eye protection. Keep your other hand away from where the bit could come out."
     cad = MODELS / "drill.step"
     length = 205.0  # Space needed above the wood, including the bit.
+    sizes = {"length": "Length, including the bit"}
 
 
 class Screwdriver(Tool):
@@ -89,6 +110,7 @@ class Screwdriver(Tool):
     use = "Push down firmly as you turn, so that it doesn't slip."
     cad = MODELS / "screwdriver.step"
     length = 220.0
+    sizes = {"length": "Length"}
 
 
 class GlueBottle(Tool):
@@ -120,6 +142,19 @@ class Workbench(Tool):
     top_width: float
     top_thickness: float
     max_work_height = 400.0  # Anything taller is awkward to reach on a bench.
+    sizes = {
+        "top_length": "Length of the top",
+        "top_width": "Width of the top",
+        "top_thickness": "Thickness of the top",
+    }
+
+    @property
+    def model_scale(self) -> tuple[float, float, float]:
+        # The packaged models match the class's own sizes. Other models are left alone.
+        general = type(self)
+        if self.cad != general.cad:
+            return (1.0, 1.0, 1.0)
+        return (self.top_length / general.top_length, self.top_width / general.top_width, 1.0)
 
     def grips(self, width: float) -> bool:
         """Whether the bench itself can hold a board of this width, without clamps."""
@@ -150,9 +185,11 @@ class FoldingWorkbench(Workbench):
     top_length = 610.0
     top_width = 240.0
     top_thickness = 25.0
+    max_grip = 200.0
+    sizes = {**Workbench.sizes, "max_grip": "Widest board it can grip"}
 
     def grips(self, width: float) -> bool:
-        return width <= 200
+        return width <= self.max_grip
 
 
 class Table(Workbench):
@@ -193,8 +230,8 @@ class TenonSaw(Tool):
     safety = "Keep your fingers well away from the line."
     cad = MODELS / "tenon_saw.step"
 
-    def __init__(self, kerf: Number, *, cad: str | Path | None = None) -> None:
-        super().__init__(cad=cad)
+    def __init__(self, kerf: Number, *, cad: str | Path | None = None, label: str = "") -> None:
+        super().__init__(cad=cad, label=label)
         (self._kerf,) = as_tensors(kerf)
         require((self._kerf > 0) & self._kerf.isfinite(), "Saw kerf must be positive and finite")
         self._kerf_input = kerf

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WoodTorch Studio</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="studio.css">
+<script type="module" src="studio.js"></script>
+</head>
+<body>
+<header>
+  <h1>WoodTorch Studio</h1>
+  <div class="row">
+    <button id="undo" title="Undo the last change">Undo</button>
+    <button id="redo" title="Put back what you undid">Redo</button>
+    <button id="booklet" class="main">Make instructions</button>
+  </div>
+</header>
+
+<main>
+  <section class="space" aria-labelledby="space-title">
+    <div class="bar">
+      <h2 id="space-title">Your space</h2>
+      <div class="row" id="adders">
+        <button data-add="box">+ Box</button>
+        <button data-add="cylinder">+ Pipe</button>
+        <button data-add="slope">+ Sloping ceiling</button>
+        <button data-add="alcove">+ Alcove</button>
+        <button id="room">Room size</button>
+      </div>
+    </div>
+    <div class="window">
+      <canvas id="sketch" aria-label="A sketch of your room and design. Everything in it can also be changed with the buttons and boxes beside it."></canvas>
+      <svg id="notes" aria-hidden="true"></svg>
+      <div class="views row" role="group" aria-label="Ways to look">
+        <button data-look="corner">Corner</button>
+        <button data-look="front">Front</button>
+        <button data-look="side">Side</button>
+        <button data-look="above">Above</button>
+        <button data-look="wood" id="look-wood">Zoom to wood</button>
+        <button data-zoom="1.25" aria-label="Zoom in">+</button>
+        <button data-zoom="0.8" aria-label="Zoom out">&minus;</button>
+      </div>
+      <div id="details" class="details" hidden></div>
+      <div id="empty" class="empty" hidden>
+        <p>This is the corner of your room. Add what's in the way, then ask the helper for something to make.</p>
+        <button id="example">Try the example shelves</button>
+      </div>
+      <p id="message" class="message" role="alert" hidden></p>
+    </div>
+    <p class="tips">Drag a thing to move it. Hold Shift to move it up and down. Drag the floor or a wall to look around, and scroll to zoom.</p>
+    <div id="things" class="things row" role="group" aria-label="Things in your room"></div>
+    <div id="problems" aria-live="polite"></div>
+  </section>
+
+  <section class="chat" aria-labelledby="chat-title">
+    <div class="bar"><h2 id="chat-title">Your helper</h2><button id="new-chat">Start again</button></div>
+    <div id="said" class="said" role="log" aria-live="polite" tabindex="0"></div>
+    <form id="ask">
+      <p id="about" class="about" hidden></p>
+      <textarea id="words" rows="3" maxlength="4000" aria-label="Message to your helper" placeholder="What would you like to make?"></textarea>
+      <button class="main">Send</button>
+    </form>
+  </section>
+
+  <section class="wide" aria-labelledby="wood-title">
+    <div class="bar"><h2 id="wood-title">Your wood</h2><button id="add-wood">+ Add wood</button></div>
+    <p class="tips" id="wood-tip"></p>
+    <div id="wood" class="jobs"></div>
+  </section>
+
+  <section class="wide" aria-labelledby="tools-title">
+    <div class="bar"><h2 id="tools-title">Your tools</h2><button id="add-tool">+ Add your own tool</button></div>
+    <p class="tips">Choose what you own. Your cuts and instructions will use these.</p>
+    <div id="jobs" class="jobs"></div>
+  </section>
+</main>
+
+<dialog id="wood-box" aria-labelledby="wood-box-title">
+  <form id="wood-form" method="dialog">
+    <h2 id="wood-box-title">Add wood you can buy</h2>
+    <label>Common sizes<select id="wood-common"></select></label>
+    <p class="tips">A 1x2 isn't really 1 by 2 inches, because planing makes it smaller. These are the usual US sizes. Wood differs between shops and countries, so measure yours and correct the numbers.</p>
+    <label class="field"><span>Thickness</span><input id="wood-thickness" type="number" min="0" step="any"><i>mm</i></label>
+    <label class="field"><span>Width</span><input id="wood-width" type="number" min="0" step="any"><i>mm</i></label>
+    <label class="field"><span>Length</span><input id="wood-length" type="number" min="0" step="any"><i>mm</i></label>
+    <label>Kind of wood<select id="wood-kind"></select></label>
+    <label>What do you call it?<input id="wood-name" maxlength="40"></label>
+    <p id="wood-problem" class="warn" role="alert" hidden></p>
+    <div class="row end"><button type="button" id="wood-cancel">Cancel</button><button class="main" id="wood-save">Add it</button></div>
+  </form>
+</dialog>
+
+<dialog id="tool-box" aria-labelledby="tool-box-title">
+  <form id="tool-form" method="dialog">
+    <h2 id="tool-box-title">Add your own tool</h2>
+    <label>What is it?<select id="tool-kind"></select></label>
+    <label>What do you call it?<input id="tool-name" maxlength="40" placeholder="My tool"></label>
+    <div id="tool-sizes"></div>
+    <details>
+      <summary>Add a CAD model (you can skip this)</summary>
+      <p>If the maker gives you a STEP file, your instructions can show the real tool. In the file, zero should be the part that does the work, such as the tip of a drill bit, with the rest of the tool above it. For a bench, zero is the middle of its top.</p>
+      <input id="tool-model" type="file" accept=".step,.stp" aria-label="CAD model">
+    </details>
+    <p id="tool-problem" class="warn" role="alert" hidden></p>
+    <div class="row end"><button type="button" id="tool-cancel">Cancel</button><button class="main" id="tool-save">Add it</button></div>
+  </form>
+</dialog>
+</body>
+</html>
