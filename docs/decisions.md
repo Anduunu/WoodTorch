@@ -3,6 +3,16 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## The booklet opens with a plan (2026-12-29)
+
+- **Decision:** the first screen shows the piece growing, one picture for each join,
+  ending with the finished piece. Choosing a picture opens that stage's cuts and join.
+  Shopping, tools and pieces are behind links.
+- **Why:** a long list of steps didn't show how the build works. Showing every cut in
+  the plan as well was too much to take in at once.
+- **Left out:** side branches for parts built separately, such as a drawer, until a
+  project needs them.
+
 ## Everyday tools are listed once (2026-12-29)
 
 - **Decision:** tools have an `everyday` setting. The tape measure, pencil, try

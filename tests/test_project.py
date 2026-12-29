@@ -1,3 +1,4 @@
+import re
 import pytest
 import torch
 
@@ -84,11 +85,13 @@ def test_page_escapes_names():
     assert "<shelf>" not in page
 
 
-def test_steps_can_be_folded_to_their_last_picture():
+def test_every_step_can_be_reached_from_its_stage():
     page = instructions_html(small_project())
-    steps = page.split('<section class="step">')[1:]
-    assert all(step.count('class="fold"') == 1 for step in steps)
-    assert all(step.count('class="action check"') == 1 for step in steps)
+    steps = re.findall(r'<section class="step" id="(step-\d+)"', page)
+    strips = re.findall(r'<nav class="strip".*?</nav>', page)
+    assert re.findall(r'href="#(step-\d+)"', "".join(strips)) == steps
+    assert page.count('<a class="stage') == len(strips) == len(small_project().joins)
+    assert page.count('aria-label="The finished piece"') == 1
 
 
 def test_the_same_project_gives_the_same_page():
