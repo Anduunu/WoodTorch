@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -11,7 +13,9 @@ import torch
 
 from woodtorch import build_project
 from woodtorch_studio import EXAMPLE, tool_shelf, wood_shelf
+from woodtorch_studio import claude_code
 from woodtorch_studio.assistant import Assistant, Reply
+from woodtorch_studio.claude_code import ClaudeCode
 from woodtorch_studio.mcp import GUIDE
 from woodtorch_studio.server import StudioServer, usual_workshop
 from woodtorch_studio.workspace import Workspace
@@ -34,8 +38,9 @@ class Echo(Assistant):
     def __init__(self):
         self.heard = []
 
-    def reply(self, message, mcp_url):
+    def reply(self, message, mcp_url, careful=False):
         self.heard.append(message)
+        self.careful = careful
         yield Reply("doing", "Thinking")
         yield Reply("text", "Hello ")
         if message == "break":
@@ -239,6 +244,225 @@ def test_the_guide_describes_turns_correctly():
             low, high = (0, amounts[size]) if sign == "+" else (-amounts[size], 0)
             assert corners[:, axis].min().item() == pytest.approx(low, abs=1e-6), row
             assert corners[:, axis].max().item() == pytest.approx(high, abs=1e-6), row
+
+
+def test_editing_part_of_a_design(shelves):
+    before = shelves.view()["design"]["parts"]
+    said = shelves.do("edit_design", {
+        "sizes": {"width": 700},
+        "change": [{"list": "joins", "which": 1, "set": {"glue": False}}],
+    })
+    assert "PROBLEM" not in said and "STILL TO DO" not in said
+    assert not shelves._built.project.joins[0].connections[0].glued
+    after = shelves.view()["design"]["parts"]
+    assert after["lower shelf"]["length"] == before["lower shelf"]["length"] + 100
+    shelves.do("undo")
+    assert shelves.view()["design"]["parts"] == before
+
+
+@pytest.mark.parametrize("arguments, message", [
+    ({}, "Say what to change"),
+    ({"change": [{"list": "parts", "which": "lid", "set": {}}]}, "nothing called 'lid'"),
+    ({"change": [{"list": "parts", "which": "lower shelf"}]}, "'set' is missing"),
+    ({"change": [{"list": "parts", "which": [1], "set": {}}]}, "must be a string or a number"),
+    ({"change": {"list": "parts"}}, "must be an array"),
+    ({"remove": [{"list": "lids", "which": 1}]}, "must be one of"),
+    ({"remove": [{"list": "boards", "which": 1}]}, "no board called"),
+])
+def test_impossible_edits_change_nothing(shelves, arguments, message):
+    before = shelves.view()
+    with pytest.raises(ValueError, match=message):
+        shelves.do("edit_design", arguments)
+    assert shelves.view() == before
+
+
+def test_the_guide_has_a_design_that_works(workspace):
+    plan = json.loads(GUIDE.split("```json")[1].split("```")[0])
+    assert workspace.do("save_design", {"plan": plan}).endswith("There are no problems.")
+    edit = json.loads(GUIDE.split("For example: ")[1].split("\n")[0].rstrip("."))
+    workspace.do("edit_design", edit)
+    assert workspace.view()["design"]["sizes"][0] == {"name": "width", "value": 700}
+
+
+# Rough sketches.
+
+STOOL = {"name": "Stool", "about": "Simple", "boxes": [[0, 0, 400, 300, 200, 20]], "lines": [[0, 0, 0, 300, 0, 400]]}
+
+
+def test_a_sketch_is_drawn_where_the_design_will_stand(shelves):
+    design = shelves.view()["design"]
+    shelves.do("sketch_idea", {**STOOL, "middle": 500, "back": 1000})
+    view = shelves.view()
+    (idea,) = view["ideas"]
+    assert view["design"]["parts"] == design["parts"]  # It is only a sketch.
+    assert idea["boxes"][0][0] == [350, 800, 400] and idea["boxes"][0][7] == [650, 1000, 420]
+    assert idea["lines"] == [[[350, 800, 0], [650, 800, 400]]]
+
+    plan = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    assert '"middle": 500' in shelves.do("choose_idea", {"name": "Stool"})
+    shelves.do("save_design", {"plan": plan})
+    view = shelves.view()
+    assert view["ideas"] == [] and view["picked"] == ""
+    assert view["design"]["stand"]["middle"] == 500 and view["design"]["high"][1] == pytest.approx(1000)
+    shelves.do("undo")
+    assert shelves.view()["picked"] == "Stool"
+
+
+def test_a_turned_sketch(workspace):
+    workspace.do("sketch_idea", {**STOOL, "turn": -90, "middle": 1900})
+    corners = torch.tensor(workspace.view()["ideas"][0]["boxes"][0])
+    assert (corners.amax(0) - corners.amin(0)).tolist() == pytest.approx([200, 300, 20])
+    assert corners[:, 0].max().item() == pytest.approx(2000)
+
+
+def test_an_ai_can_only_design_from_a_chosen_sketch(shelves):
+    edit = {"sizes": {"width": 640}}
+    with pytest.raises(ValueError, match="Sketch this first"):
+        shelves.do_for_ai("edit_design", edit)
+    shelves.do_for_ai("sketch_idea", {**STOOL, "middle": 700})
+    with pytest.raises(ValueError, match="Sketch this first"):
+        shelves.do_for_ai("edit_design", edit)
+    shelves.do("choose_idea", {"name": "Stool"})
+    shelves.do_for_ai("edit_design", edit)
+    view = shelves.view()
+    assert view["design"]["stand"]["middle"] == 700 and view["ideas"] == [] and view["picked"] == ""
+    with pytest.raises(ValueError, match="Sketch this first"):
+        shelves.do_for_ai("edit_design", edit)
+    shelves.do("move_design", {"back": 1500})  # Now there is a problem, which it may fix.
+    shelves.do_for_ai("edit_design", {"sizes": {"width": 650}})
+    for name in ("change_sizes", "clear_ideas", "jump"):
+        with pytest.raises(ValueError, match="no tool called"):
+            shelves.do_for_ai(name)
+
+
+def test_things_stand_inside_an_alcove(shelves):
+    # From a real chat, where an AI measured from the wrong corner.
+    shelves.do("add_space", {"wall": "back", "from_corner": 270, "width": 1080, "height": 1650, "depth": 210})
+    unit = {"name": "Unit", "boxes": [[0, 0, 150, 1070, 184, 20], [0, 0, 1000, 1070, 184, 20]], "inside": "Alcove"}
+    shelves.do("sketch_idea", unit)
+    corners = torch.tensor(shelves.view()["ideas"][0]["boxes"]).view(-1, 3)
+    assert corners.amin(0).tolist() == pytest.approx([655, 1426, 150])
+    assert corners.amax(0).tolist() == pytest.approx([1725, 1610, 1020])
+    spaces = json.loads(shelves.do("describe").splitlines()[0])["spaces"]
+    assert spaces[0]["fills_from"] == [650, 1400, 0] and spaces[0]["to"] == [1730, 1610, 1650]
+
+    shelves.do("move_design", {"inside": "Alcove"})
+    view = shelves.view()
+    assert not view["problems"] and view["design"]["high"][1] == pytest.approx(1610)
+    with pytest.raises(ValueError, match="1100 mm wide, but 'Alcove' is only 1080 mm wide"):
+        shelves.do("sketch_idea", {**unit, "boxes": [[0, 0, 0, 1100, 184, 20]]})
+    with pytest.raises(ValueError, match="1700 mm high"):
+        shelves.do("sketch_idea", {**unit, "boxes": [[0, 0, 0, 100, 184, 1700]]})
+    with pytest.raises(ValueError, match="no space called 'Hole'. There are: Alcove"):
+        shelves.do("sketch_idea", {**unit, "inside": "Hole"})
+
+
+def test_things_stand_inside_an_alcove_in_the_right_wall(shelves):
+    shelves.do("add_space", {"wall": "right", "from_corner": 200, "up": 100, "width": 800, "height": 900, "depth": 280})
+    shelves.do("move_design", {"inside": "Alcove"})
+    view = shelves.view()
+    assert not view["problems"] and view["design"]["high"][0] == pytest.approx(2280)
+    assert (view["design"]["low"][1] + view["design"]["high"][1]) / 2 == pytest.approx(800)
+
+
+def test_a_design_described_as_a_sketch_is_in_the_same_place(shelves):
+    shelves.do("move_design", {"bottom": 300, "middle": 900})
+    parts = json.loads(shelves.do("describe").splitlines()[0])["design"]["as_a_sketch"]
+    assert "line" in parts["left sloping leg"] and "box" in parts["lower shelf"]
+    shelves.do("sketch_idea", {
+        "name": "Same", "boxes": [p["box"] for p in parts.values() if "box" in p],
+        "lines": [p["line"] for p in parts.values() if "line" in p],
+    })
+    view = shelves.view()
+    shelf = list(p for p in parts if "box" in parts[p]).index("lower shelf")
+    drawn = torch.tensor(view["ideas"][0]["boxes"][shelf])
+    real = shelves._built.parts["lower shelf"].corners
+    assert drawn.amin(0).tolist() == pytest.approx(real.amin(0).tolist(), abs=5)
+    assert drawn.amax(0).tolist() == pytest.approx(real.amax(0).tolist(), abs=5)
+
+
+def test_sets_of_sketches(workspace, tmp_path):
+    for name in "ABCD":
+        workspace.do("sketch_idea", {**STOOL, "name": name})
+    with pytest.raises(ValueError, match="already 4"):
+        workspace.do("sketch_idea", STOOL)
+    workspace.do("sketch_idea", {**STOOL, "name": "B", "about": "Better"})
+    assert [idea["about"] for idea in workspace.view()["ideas"]] == ["Simple", "Better", "Simple", "Simple"]
+    assert Workspace(tmp_path).view()["ideas"] == workspace.view()["ideas"]
+    workspace.do("set_room", {"width": 2100})
+    assert workspace._state["ideas"][0]["stand"]["middle"] == 1100
+    workspace.do("sketch_idea", {**STOOL, "fresh": True})
+    assert [idea["name"] for idea in workspace.view()["ideas"]] == ["Stool"]
+    workspace.do("choose_idea", {"name": "Stool"})
+    workspace.do("sketch_idea", {**STOOL, "name": "Late"})  # Another arriving doesn't undo the choice.
+    assert workspace.view()["picked"] == "Stool"
+    workspace.do("clear_ideas")
+    assert workspace.view()["ideas"] == []
+
+
+@pytest.mark.parametrize("changes, message", [
+    ({"boxes": [], "lines": []}, "nothing to sketch"),
+    ({"boxes": [[0, 0, 0, 5, 5]]}, "Boxes 1 must have 6 things"),
+    ({"boxes": [[0, 0, 0, 5, 5, 0]]}, "more than 0"),
+    ({"boxes": [[0, 0, 0, 5, 5, "x"]]}, "must be a number"),
+    ({"boxes": "big"}, "must be an array"),
+])
+def test_impossible_sketches(workspace, changes, message):
+    before = workspace.view()
+    with pytest.raises(ValueError, match=message):
+        workspace.do("sketch_idea", {**STOOL, **changes})
+    assert workspace.view() == before
+
+
+def test_waiting_for_a_choice(workspace, monkeypatch):
+    with pytest.raises(ValueError, match="no sketches"):
+        workspace.do("wait_for_choice")
+    workspace.do("sketch_idea", STOOL)
+    with pytest.raises(ValueError, match="no sketch called 'Bed'"):
+        workspace.do("choose_idea", {"name": "Bed"})
+    threading.Timer(0.2, workspace.do, ("choose_idea", {"name": "Stool"})).start()
+    assert "They chose this sketch" in workspace.do("wait_for_choice")
+    workspace.do("sketch_idea", {**STOOL, "fresh": True})
+    threading.Timer(0.2, workspace.do, ("clear_ideas",)).start()
+    assert "put the sketches away" in workspace.do("wait_for_choice")
+    monkeypatch.setattr("woodtorch_studio.workspace.CHOOSING_TIME", 0.1)
+    workspace.do("sketch_idea", STOOL)
+    assert "haven't chosen yet" in workspace.do("wait_for_choice")
+
+
+# Loading.
+
+
+def test_the_page_opens_before_the_slow_packages_load():
+    code = "import sys, woodtorch_studio.server; sys.exit('torch' in sys.modules or 'woodtorch' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code], timeout=60).returncode == 0
+
+
+@pytest.fixture
+def loading():
+    server = StudioServer(None, port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def test_requests_wait_until_everything_has_loaded(loading, tmp_path):
+    assert json.loads(ask(loading, "GET", "/api/loading")[1]) == {"ready": False, "steps": [], "problem": ""}
+    assert ask(loading, "GET", "/")[0] == 200
+    threading.Timer(0.3, loading.load, (tmp_path,)).start()
+    assert rpc(loading, "initialize")["instructions"] == GUIDE
+    state = json.loads(ask(loading, "GET", "/api/loading")[1])
+    assert state["ready"] and all(step["done"] for step in state["steps"])
+
+
+def test_work_that_cannot_be_opened_is_explained(loading, tmp_path):
+    (tmp_path / "workspace.json").write_text("{", encoding="utf-8")
+    loading.load(tmp_path)
+    state = json.loads(ask(loading, "GET", "/api/loading")[1])
+    assert not state["ready"] and "Can't read the saved work" in state["problem"]
+    status, body = ask(loading, "GET", "/api/view")
+    assert status == 503 and "Can't read the saved work" in json.loads(body)["error"]
 
 
 # Tools.
@@ -498,7 +722,7 @@ def test_adding_a_cad_model(workspace):
 
 
 def test_the_page_and_its_files(server):
-    for path in ("/", "/studio.js", "/pencil.js", "/studio.css", "/caveat.woff"):
+    for path in ("/", "/studio.js", "/pencil.js", "/ideas.js", "/studio.css", "/caveat.woff"):
         assert ask(server, "GET", path)[0] == 200, path
     assert ask(server, "GET", "/../workspace.py")[0] == 404
     assert ask(server, "GET", "/instructions")[0] == 404
@@ -533,9 +757,15 @@ def test_mcp(server, workspace):
     assert ask(server, "POST", "/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202
     assert ask(server, "GET", "/mcp")[0] == 405
     names = {tool["name"] for tool in rpc(server, "tools/list")["tools"]}
-    assert {"describe", "save_design", "add_space", "add_tool"} <= names and "load_example" not in names
+    assert {"describe", "save_design", "add_space", "add_tool", "sketch_idea", "edit_design"} <= names
+    assert not {"load_example", "clear_ideas"} & names
+    assert rpc(server, "tools/call", {"name": "read_guide"})["content"][0]["text"] == GUIDE
 
     example = rpc(server, "tools/call", {"name": "example_design"})["content"][0]["text"]
+    refused = rpc(server, "tools/call", {"name": "save_design", "arguments": {"plan": json.loads(example)}})
+    assert refused["isError"] and "Sketch this first" in refused["content"][0]["text"]
+    rpc(server, "tools/call", {"name": "sketch_idea", "arguments": STOOL})
+    workspace.do("choose_idea", {"name": "Stool"})
     saved = rpc(server, "tools/call", {"name": "save_design", "arguments": {"plan": json.loads(example)}})
     assert "There are no problems." in saved["content"][0]["text"] and not saved.get("isError")
     assert "fills_from" in rpc(server, "tools/call", {"name": "describe", "arguments": {}})["content"][0]["text"]
@@ -554,6 +784,84 @@ def test_chat(server):
     assert json.loads(body.splitlines()[-1]) == {"kind": "problem", "text": "Out of pencils."}
     ask(server, "POST", "/api/chat/new", {})
     assert not server.transcript and not server.assistant.heard
+
+
+def test_chat_is_careful_only_when_making_a_design(server):
+    ask(server, "POST", "/api/chat", {"message": "Sketch"})
+    assert not server.assistant.careful
+    ask(server, "POST", "/api/chat", {"message": "Make it", "making": True})
+    assert server.assistant.careful
+
+
+def test_choosing_while_the_helper_is_answering_makes_it_next(server, workspace):
+    workspace.do("sketch_idea", STOOL)
+    workspace.do("choose_idea", {"name": "Stool"})
+    ask(server, "POST", "/api/chat", {"message": "I like that one"})
+    assert server.assistant.heard == ["I like that one", "Make “Stool”, the sketch I chose."]
+    assert server.assistant.careful
+
+
+# Pretends to be Claude Code, and says what it was asked and which session it was in.
+FAKE = """
+import json, sys
+heard = sys.stdin.read()
+def say(**event): print(json.dumps(event), flush=True)
+if "crash" in heard: sys.exit(1)
+if "signed out" in heard:
+    say(type="result", is_error=True, result="Please run /login")
+    sys.exit(1)
+say(type="stream_event", event={"type": "content_block_start", "content_block": {"type": "tool_use", "name": "mcp__woodtorch__sketch_idea"}})
+print("not json")
+for text in ("news " if "The Studio now" in heard else "", sys.argv[-1], " café"):
+    say(type="stream_event", event={"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}})
+say(type="result", is_error=False, session_id="abc")
+"""
+
+
+@pytest.fixture
+def claude(server, tmp_path, monkeypatch):
+    (tmp_path / "fake.py").write_text(FAKE, encoding="utf-8")
+    helper, real = ClaudeCode("claude"), ClaudeCode._command
+    monkeypatch.setattr(ClaudeCode, "_command", lambda self, url, careful: [
+        sys.executable, "-X", "utf8", str(tmp_path / "fake.py"), *real(self, url, careful)[1:],
+    ])
+    return lambda message: list(helper.reply(message, f"{server.url}/mcp")), helper
+
+
+def test_claude_code_in_the_chat(claude, workspace):
+    talk, helper = claude
+    first = talk("Hi")
+    assert first[0] == Reply("doing", "Sketching an idea")
+    assert "".join(reply.text for reply in first[1:]).startswith("news ")
+    # The next message carries on, and only hears about the room if it has changed.
+    assert "".join(reply.text for reply in talk("Hi")[1:]) == "abc café"
+    workspace.do("set_room", {"width": 2500})
+    assert "".join(reply.text for reply in talk("Hi")[1:]) == "news abc café"
+    helper.forget()
+    assert "abc" not in "".join(reply.text for reply in talk("Hi")[1:])
+
+
+def test_claude_code_going_wrong(claude, monkeypatch):
+    talk, helper = claude
+    with pytest.raises(RuntimeError, match="isn't signed in"):
+        talk("signed out")
+    with pytest.raises(RuntimeError, match="stopped before it had finished"):
+        talk("crash")
+    monkeypatch.setattr(ClaudeCode, "_command", lambda *_: ["no-such-program"])
+    with pytest.raises(RuntimeError, match="couldn't be started"):
+        talk("Hi")
+
+
+def test_claude_code_can_only_use_the_studio():
+    command = ClaudeCode("claude")._command("http://127.0.0.1:1/mcp", careful=False)
+    after = lambda flag: command[command.index(flag) + 1]  # noqa: E731
+    assert after("--tools") == "" and after("--allowedTools") == "mcp__woodtorch"
+    assert "--strict-mcp-config" in command and after("--permission-mode") == "dontAsk"
+    assert after("--model") == claude_code.QUICK[0]
+    assert {"mcp__woodtorch__save_design", "mcp__woodtorch__edit_design"} <= set(after("--disallowedTools").split(","))
+    command = ClaudeCode("claude")._command("http://127.0.0.1:1/mcp", careful=True)
+    assert after("--model") == claude_code.CAREFUL[0]
+    assert "save_design" not in after("--disallowedTools") and "sketch_idea" in after("--disallowedTools")
 
 
 def test_chat_without_an_ai(server):

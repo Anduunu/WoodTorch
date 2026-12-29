@@ -9,7 +9,13 @@
 <script type="module" src="studio.js"></script>
 </head>
 <body>
-<header>
+<div id="loading" class="loading" role="status">
+  <h2>Getting ready…</h2>
+  <ul id="loading-steps"></ul>
+  <p class="tips">This can take up to a minute after your computer starts.</p>
+  <p id="loading-problem" class="warn" role="alert" hidden></p>
+</div>
+<header inert>
   <h1>WoodTorch Studio</h1>
   <nav class="tabs" aria-label="Pages">
     <a href="#design">Design</a>
@@ -23,7 +29,7 @@
 </header>
 <p id="message" class="message" role="alert" hidden></p>
 
-<main>
+<main inert>
   <section class="space" data-tab="design" aria-labelledby="space-title">
     <div class="bar">
       <h2 id="space-title">Your space</h2>
@@ -51,6 +57,11 @@
       <div id="empty" class="empty" hidden>
         <p>This is the corner of your room. Add what's in the way, then ask the helper for something to make.</p>
         <button id="example">Try the example shelves</button>
+      </div>
+      <div id="ideas" class="ideas" role="group" aria-label="Rough sketches to choose from" hidden>
+        <div id="idea-cards" class="cards"></div>
+        <div class="choice"><p id="ideas-tip" aria-live="polite"></p><button id="idea-make" class="main">Make this one</button></div>
+        <button id="ideas-away" class="close" aria-label="Put the sketches away" title="Put the sketches away">×</button>
       </div>
     </div>
     <p class="tips">Drag a thing to move it. Hold Shift to move it up and down. Drag the floor or a wall to look around, and scroll to zoom.</p>

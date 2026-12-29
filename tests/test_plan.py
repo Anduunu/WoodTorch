@@ -1,7 +1,10 @@
+import copy
+
 import pytest
 import torch
 
 from woodtorch import TenonSaw, build_project, evaluate
+from woodtorch.plan import edit_plan
 
 
 def simple(**changes):
@@ -60,3 +63,37 @@ def test_the_saw_can_be_swapped():
 def test_mistakes_say_where_they_are(changes, message):
     with pytest.raises(ValueError, match=message):
         build_project(simple(**changes))
+
+
+def test_editing_a_plan():
+    plan = simple(joins=[{"a": "side", "b": ["x", "y"]}, {"a": "side", "b": "z"}])
+    before = copy.deepcopy(plan)
+    new = edit_plan(
+        plan, name="New", sizes={"short": 50, "long": "short * 4", "extra": 1},
+        change=[{"list": "cuts", "which": "side", "set": {"angle": 60}}, {"list": "cuts", "which": 1, "set": {"times": 2}}],
+        add=[
+            {"list": "cuts", "entry": {"board": "plank", "piece": None, "length": 10}, "before": "side"},
+            {"list": "parts", "entry": {"name": "other"}},
+        ],
+        remove=[{"list": "joins", "which": "side to x, y"}],
+    )
+    assert plan == before
+    assert new["name"] == "New" and new["boards"] == plan["boards"]
+    assert list(new["sizes"]) == ["short", "long", "extra"]  # A size can only use earlier ones.
+    assert [cut["piece"] for cut in new["cuts"]] == [None, "side"]
+    assert new["cuts"][1] == {**plan["cuts"][0], "angle": 60, "times": 2}
+    assert [part["name"] for part in new["parts"]] == ["side", "other"]
+    assert new["joins"] == [{"a": "side", "b": "z"}]
+    assert edit_plan(new, sizes={"extra": None})["sizes"] == {"short": 50, "long": "short * 4"}
+
+
+@pytest.mark.parametrize("which, message", [
+    ("lid", "nothing called 'lid' in cuts. There are: side; side"), ("side", "by its number: 1 and 2"),
+    (3, "no number 3"), (0, "no number 0"), (1.5, "no number 1.5"), (True, "no number True"),
+])
+def test_edits_that_make_no_sense(which, message):
+    cut = {"board": "plank", "piece": "side", "length": 50}
+    with pytest.raises(ValueError, match=message):
+        edit_plan(simple(cuts=[cut, cut]), remove=[{"list": "cuts", "which": which}])
+    with pytest.raises(ValueError, match="no size called 'lid'"):
+        edit_plan(simple(), sizes={"lid": None})

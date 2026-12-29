@@ -78,6 +78,8 @@ python -m woodtorch_studio
   walls, and add boxes, pipes and sloping ceilings for whatever is in the way. Wood that
   passes through anything turns red, with advice on how to fix it.
 - **Your helper:** a chat that sets up the room and designs with you.
+- **Rough ideas:** your helper always sketches in pencil first, even for a small change,
+  which it draws over your design. Choose a sketch, and it is then made properly.
 - **Your wood:** list what you can buy, such as 1x2s that are 1.8 m long. Designs use
   it, and you are told if one needs something else.
 - **Workshop:** a second tab with a sketch of your own workshop: benches on the floor and hand
@@ -86,18 +88,28 @@ python -m woodtorch_studio
   own, or add your own versions with their real sizes. If a design needs a tool you don't
   have, you are told, and your helper can ask whether you could get one.
 
+The page opens straight away and shows what is loading. Loading PyTorch can take up to a
+minute after your computer starts.
+
 Your work is saved in a `WoodTorch` folder in your home folder. Your tools are saved in a
 `workshop` folder in this repo, which Git ignores. Both are there when you next start.
 
-**The chat has no AI built in yet.** Instead, the Studio is an
-[MCP](https://modelcontextprotocol.io) server, so AI apps that support MCP can design
-in it while you watch. Its address is shown in the chat. For Claude Code:
+**The chat uses [Claude Code](https://claude.com/claude-code)** if it is installed and
+signed in, and counts towards your own Claude usage. It can only use the Studio's tools,
+not your files. Sketches use a fast model, and designs use a more careful one. To turn it off, add `--no-ai`.
+
+You can use another AI app instead. The Studio is an
+[MCP](https://modelcontextprotocol.io) server, so any app that supports MCP can design in it
+while you watch. Type to it in its own window. For example, to use Claude Code in a terminal:
 
 ```
 claude mcp add --transport http woodtorch http://127.0.0.1:8765/mcp
 ```
 
-To put an AI in the chat itself, write an `Assistant` and pass it to
+Your app then chooses the model. A slow one is most of the wait, so use a fast model on low
+effort for sketches.
+
+To put a different AI in the chat, write an `Assistant` and pass it to
 `woodtorch_studio.server.run`. An online version with sign-in is planned.
 
 ## First goal
@@ -111,7 +123,7 @@ boards to finished design, with instructions a woodworker can follow. It is our
 - **CAD:** STEP export, alongside the instructions.
 - **Your world:** the Studio has the corner of a room. Whole rooms, and fixing wood to
   walls, come later.
-- **Agents:** a helper built into the Studio, and an online version.
+- **Agents:** more AIs to choose from in the Studio's chat, and an online version.
 - **More tools:** hand tools first, then power tools and your own specific
   tools. Perhaps other processes, such as 3D printing, one day.
 - **Optimisation and machine learning:** geometry is calculated in

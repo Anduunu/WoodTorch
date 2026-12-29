@@ -29,7 +29,7 @@ from woodtorch.instructions import instructions_html
 from woodtorch.mesh import vector
 from woodtorch.needs import Missing, missing_tools
 from woodtorch.placement import PlacedBoard
-from woodtorch.plan import build_project, plan_sizes
+from woodtorch.plan import PLAN_LISTS, build_project, edit_plan, plan_sizes
 from woodtorch.project import Project
 from woodtorch.render import WHITE, Item, Scene
 from woodtorch.tools import TenonSaw
@@ -37,12 +37,15 @@ from woodtorch.wood import SPECIES
 from woodtorch.workshop import workshop_picture
 from woodtorch.world import Box, Cylinder, Room, Slope, Solid, Space, board_solid, clashes, overlap, stand
 from woodtorch_studio import EXAMPLE, scene, tool_shelf, wood_shelf
+from woodtorch_studio.mcp import GUIDE
 
 LARGEST = 20000.0  # Bigger than any room corner needs to be.
 MOST_THINGS = 60
 CLASH_TOLERANCE = 0.05
 TOOL_PICTURE = 270, 180  # The width and height of a tool's picture on the page.
 _UNDO_STEPS = 100
+MOST_IDEAS = 4  # More are hard to choose between.
+CHOOSING_TIME = 45.0  # Many AI apps give up on a tool after 60 seconds.
 _STYLE = Path(render.__file__).read_bytes()
 _LAYOUT = Path(workshop.__file__).read_bytes()
 _ROOM_FIELDS = ("width", "depth", "height", "wall")
@@ -53,6 +56,12 @@ _SPACE_FIELDS = ("wall", "from_corner", "up", "width", "height", "depth")
 _SIZE = {"type": "number", "exclusiveMinimum": 0, "maximum": LARGEST}
 _PLACE = {"type": "number", "minimum": -LARGEST, "maximum": LARGEST}
 _NAME = {"type": "string", "minLength": 1, "maxLength": 40}
+_SIX = {"type": "array", "items": _PLACE, "minItems": 6, "maxItems": 6}
+_LIST = {"type": "string", "enum": list(PLAN_LISTS)}
+_WHICH = {
+    "type": ["string", "number"],
+    "description": "A board's or part's name, the piece a cut makes, \"a to b\" for a join, or its number in the list, from 1",
+}
 
 
 def _note(schema: dict, description: str) -> dict:
@@ -70,7 +79,7 @@ _THING = {
     "turn": _note(_PLACE, "Degrees anticlockwise from above, about its own middle"),
     "upside_down": _note({"type": "boolean"}, "Slopes only: a sloping ceiling instead of a ramp"),
     "wall": _note(_WALL, "Spaces only: which wall it is in"),
-    "from_corner": _note({**_PLACE, "minimum": 0}, "Spaces only: from the corner of the room to its nearest side"),
+    "from_corner": _note({**_PLACE, "minimum": 0}, "Spaces only: from the corner where the two walls meet, which is on the right of the back wall, to its nearest side"),
     "up": _note({**_PLACE, "minimum": 0}, "Spaces only: height of its bottom above the floor"),
 }
 
@@ -82,16 +91,32 @@ class Action:
     schema: dict
     read_only: bool
     for_ai: bool
+    from_sketch: bool  # AIs may only use it to make a sketch that the person has chosen.
 
 
-def _action(description: str, properties: dict | None = None, required=(), *, read_only=False, for_ai=True):
+_INSIDE = _note(_NAME, "The name of a space, such as an alcove, to stand it in. This works out the rest, so give nothing else")
+_STAND = {
+    "middle": _note(_PLACE, "x of its middle, from left to right"),
+    "back": _note(_PLACE, "y of its furthest back point"),
+    "bottom": _note(_PLACE, "z of its lowest point"),
+    "turn": _note(_PLACE, "Degrees anticlockwise from above. -90 puts its back against the right wall."),
+}
+
+
+def _each(description: str, properties: dict, required: tuple[str, ...]) -> dict:
+    one = {"type": "object", "properties": properties, "required": list(required), "additionalProperties": False}
+    return {"type": "array", "items": one, "description": description}
+
+
+def _action(description: str, properties: dict | None = None, required=(), *, read_only=False, for_ai=True,
+            from_sketch=False):
     schema = {
         "type": "object", "properties": properties or {}, "required": list(required),
         "additionalProperties": False,
     }
 
     def mark(method):
-        method.action = Action(method, description, schema, read_only, for_ai)
+        method.action = Action(method, description, schema, read_only, for_ai, from_sketch)
         return method
 
     return mark
@@ -99,10 +124,14 @@ def _action(description: str, properties: dict | None = None, required=(), *, re
 
 def check(value: object, schema: Mapping, where: str = "") -> None:
     """Raise ``ValueError`` unless a value fits a schema. Covers what the actions use."""
-    kinds = {"object": Mapping, "string": str, "number": (int, float), "boolean": bool}
+    kinds = {"object": Mapping, "array": list, "string": str, "number": (int, float), "boolean": bool}
     kind, name = schema.get("type"), where or "This"
+    if isinstance(kind, list):  # Any one of these will do.
+        if not any(isinstance(value, kinds[one]) for one in kind) or isinstance(value, bool):
+            raise ValueError(f"{name} must be a {' or a '.join(kind)}")
+        kind = "number" if isinstance(value, (int, float)) else None
     if kind and (not isinstance(value, kinds[kind]) or (kind == "number" and isinstance(value, bool))):
-        raise ValueError(f"{name} must be {'an' if kind == 'object' else 'a'} {kind}")
+        raise ValueError(f"{name} must be {'an' if kind in ('object', 'array') else 'a'} {kind}")
     if kind == "object":
         known = schema.get("properties", {})
         for key in schema.get("required", ()):
@@ -113,6 +142,12 @@ def check(value: object, schema: Mapping, where: str = "") -> None:
                 check(one, known[key], key.replace("_", " ").capitalize())
             elif not schema.get("additionalProperties", True):
                 raise ValueError(f"There is no field called {key!r}. Use: {', '.join(known)}")
+    if kind == "array":
+        least, most = schema.get("minItems", 0), schema.get("maxItems", math.inf)
+        if not least <= len(value) <= most:
+            raise ValueError(f"{name} must have {least if least == most else f'{least} to {most}'} things in it, not {len(value)}")
+        for index, one in enumerate(value, 1):
+            check(one, schema["items"], f"{name} {index}")
     if kind == "number":
         if not math.isfinite(value):
             raise ValueError(f"{name} must be an ordinary number")
@@ -140,6 +175,7 @@ def _new_state() -> dict:
         "shapes": [], "spaces": [], "plan": None,
         "stand": {"middle": 1000.0, "back": 1400.0, "bottom": 0.0, "turn": 0.0},
         **tool_shelf.new_workshop(), "materials": [],
+        "ideas": [], "picked": "",  # Rough sketches, and the name of the one to make.
     }
 
 
@@ -368,10 +404,52 @@ class Workspace:
         check(arguments, self.actions[name].schema)
         return self.actions[name].run(self, **copy.deepcopy(dict(arguments)))
 
-    def _commit(self, state: dict) -> None:
-        """Keep a changed state, unless something in it is impossible."""
+    def do_for_ai(self, name: str, arguments: Mapping | None = None) -> str | bytes:
+        """As ``do``, but only what an AI may do. It must sketch before it makes or changes a design."""
+        action = self.actions.get(name)
+        if action is None or not action.for_ai:
+            raise ValueError(f"There is no tool called {name!r}")
         with self._lock:
-            built = self._build(state)
+            built = self._built
+            unfinished = built.project is not None and (
+                built.problems or built.to_do or built.missing or built.advice
+            )
+            if action.from_sketch and not self._state["picked"] and not unfinished:
+                raise ValueError(
+                    "Sketch this first with sketch_idea, even if it is a small change, and let the person choose it. "
+                    "Designs can only be made from a sketch that they have chosen"
+                )
+        return self.do(name, arguments)
+
+    @property
+    def picked(self) -> str:
+        """The name of the sketch that should be made next, if any."""
+        return self._state["picked"]
+
+    def _stand_inside(self, state: dict, name: str, low, high) -> dict:
+        """Where something with these lowest and highest points goes to be inside a space."""
+        space = next((s for s in state["spaces"] if s["name"] == name), None)
+        if space is None:
+            known = ", ".join(s["name"] for s in state["spaces"]) or "none yet, so use add_space first"
+            raise ValueError(f"There is no space called {name!r}. There are: {known}")
+        wide, deep, tall = (b - a for a, b in zip(low, high))
+        for size, most, word in ((wide, space["width"], "wide"), (tall, space["height"], "high")):
+            if size > most + CLASH_TOLERANCE:
+                raise ValueError(
+                    f"This is {size:.0f} mm {word}, but {name!r} is only {most:.0f} mm {word}. Make it a few "
+                    "millimetres smaller than the space, so that it can slide in"
+                )
+        first, last = scene.space_box(state["room"], space)
+        if space["wall"] == "back":
+            return {"middle": (first[0] + last[0]) / 2, "back": last[1], "bottom": first[2], "turn": 0.0}
+        return {"middle": last[0] - deep / 2, "back": (first[1] + last[1] + wide) / 2, "bottom": first[2], "turn": -90.0}
+
+    def _commit(self, state: dict, built: _Built | None = None) -> None:
+        """Keep a changed state, unless something in it is impossible.
+
+        Give ``built`` if the change can't affect it, because working it out is slow."""
+        with self._lock:
+            built = built or self._build(state)
             self._undo = [*self._undo, self._state][-_UNDO_STEPS:]
             self._redo = []
             self._show(state, built)
@@ -424,6 +502,7 @@ class Workspace:
                 design = {
                     "plan": state["plan"], "stands_at": state["stand"],
                     "fills_from": [round(v, 1) for v in low], "to": [round(v, 1) for v in high],
+                    "as_a_sketch": scene.rough_shapes(built.project.parts),
                 }
             chosen = set(state["chosen"].values())
             tools = [
@@ -431,7 +510,13 @@ class Workspace:
                  "sizes": {**tool_shelf.usual_sizes(e["kind"]), **e["sizes"]}}
                 for e in state["tools"]
             ]
-            facts = {key: state[key] for key in ("room", "shapes", "spaces")}
+            facts = {key: state[key] for key in ("room", "shapes")}
+            facts["spaces"] = [
+                {**space, "fills_from": low, "to": high}
+                for space in state["spaces"] for low, high in [scene.space_box(state["room"], space)]
+            ]
+            if state["ideas"]:
+                facts["sketches"] = {"chosen": state["picked"] or None, "all": state["ideas"]}
             return self._summary(json.dumps({
                 **facts, "design": design, "wood_they_can_buy": state["materials"] or "Not said yet",
                 "tools_in_their_workshop": tools, "tools_they_do_not_have": self._not_owned(state),
@@ -445,6 +530,13 @@ class Workspace:
     def draw_picture(self, close_up: bool = False) -> bytes:
         built = self._built
         return scene.picture(built.room, built.shapes, built.parts, close_up=close_up)
+
+    @_action(
+        "Read how to write a design. Do this before your first save_design, because many apps cut the "
+        "server's instructions short.", read_only=True,
+    )
+    def read_guide(self) -> str:
+        return GUIDE
 
     @_action("Get a complete example of a design's plan, for a pair of shelves.", read_only=True)
     def example_design(self) -> str:
@@ -463,8 +555,9 @@ class Workspace:
             state["room"].update(changes)
             for entry in state["shapes"]:
                 entry["x"], entry["y"] = entry["x"] + wider, entry["y"] + deeper
-            state["stand"]["middle"] += wider
-            state["stand"]["back"] += deeper
+            for stands in (state["stand"], *(idea["stand"] for idea in state["ideas"])):
+                stands["middle"] += wider
+                stands["back"] += deeper
             self._commit(state)
             return self._summary("The room has changed.")
 
@@ -558,6 +651,116 @@ class Workspace:
             self._commit(state)
             return self._summary(f"Removed {name!r}.")
 
+    # Rough sketches, to agree on an idea before spending time on a design.
+
+    @_action(
+        "Quickly sketch one rough idea in pencil. Always do this before making or changing a design. The "
+        "person sees it straight away, drawn over any design they have, so sketch the whole piece as it would be. Use only the main shapes: no joints, cuts or screws, and it needn't be exact. Call it once "
+        f"for each idea, up to {MOST_IDEAS}, then call wait_for_choice.",
+        {
+            "name": _note(_NAME, "A short name that tells the ideas apart"),
+            "about": _note({"type": "string", "maxLength": 90}, "A few words on what is good about it"),
+            "boxes": {"type": "array", "items": _SIX, "maxItems": MOST_THINGS,
+                      "description": "Boards, each [x, y, z, width, depth, height]: its left front bottom corner, then its size"},
+            "lines": {"type": "array", "items": _SIX, "maxItems": MOST_THINGS,
+                      "description": "Sloping pieces, each [x, y, z, x, y, z]: its two ends"},
+            "fresh": _note({"type": "boolean"}, "True for the first of a new set, which clears away the old ones"),
+            "inside": _INSIDE,
+            **{field: _note(schema, f"Where it stands: {schema['description']}") for field, schema in _STAND.items()},
+            "bottom": _note(_PLACE, "Where it stands: how high z = 0 in the sketch is above the floor"),
+        },
+        ("name",),
+    )
+    def sketch_idea(self, name: str, about: str = "", boxes: list | None = None, lines: list | None = None,
+                    fresh: bool = False, inside: str | None = None, **stands: float) -> str:
+        with self._lock:
+            state, name, boxes, lines = self._copy(), name.strip(), boxes or [], lines or []
+            if not boxes and not lines:
+                raise ValueError("There is nothing to sketch. Give some boxes or lines")
+            for index, box in enumerate(boxes, 1):
+                if min(box[3:]) <= 0:
+                    raise ValueError(f"Box {index} must have a width, depth and height of more than 0")
+            if fresh:
+                state["ideas"] = []
+            if state["picked"] == name or fresh:
+                state["picked"] = ""
+            points = [[p + s for p, s in zip(box[:3], extra)] for box in boxes for extra in ((0, 0, 0), box[3:])]
+            points += [end for line in lines for end in (line[:3], line[3:])]
+            low, high = [min(axis) for axis in zip(*points)], [max(axis) for axis in zip(*points)]
+            stand_at = {**state["stand"], **stands}
+            if "bottom" not in stands:
+                # Measure from where the design they have is measured from, or from the floor.
+                design = self._built.project
+                stand_at["bottom"] = 0.0 if design is None else stand_at["bottom"] - _bounds(design.parts)[0][2]
+            if inside is not None:
+                # Anything between the bottom of the space and the lowest board counts too.
+                stand_at = self._stand_inside(state, inside, [low[0], low[1], min(low[2], 0.0)], high)
+                stand_at["bottom"] -= min(low[2], 0.0)
+            stand_at["bottom"] += low[2]
+            idea = {"name": name, "about": about.strip(), "boxes": boxes, "lines": lines, "stand": stand_at}
+            names = [other["name"] for other in state["ideas"]]
+            if name in names:
+                state["ideas"][names.index(name)] = idea
+            elif len(names) >= MOST_IDEAS:
+                raise ValueError(f"There are already {MOST_IDEAS} sketches. Use fresh to start a new set")
+            else:
+                state["ideas"].append(idea)
+            self._commit(state, self._built)
+            return f"Sketched {name!r}. Sketches so far: {', '.join(i['name'] for i in state['ideas'])}."
+
+    def _brief(self) -> str:
+        """What to make, once a sketch has been chosen."""
+        state = self._state
+        idea = next(idea for idea in state["ideas"] if idea["name"] == state["picked"])
+        return (
+            f"They chose this sketch: {json.dumps(idea)}\nNow make it: with edit_design if it is a change to the "
+            "design they have, or with save_design if it is something new. Keep its look and overall size, but correct "
+            "anything that couldn't be built. It will stand where the sketch does, so there is no need to move it."
+        )
+
+    @_action("Choose which sketch to make, if the person told you instead of pressing its button.", {"name": _NAME}, ("name",))
+    def choose_idea(self, name: str) -> str:
+        with self._lock:
+            state = self._copy()
+            if not any(idea["name"] == name for idea in state["ideas"]):
+                known = ", ".join(idea["name"] for idea in state["ideas"]) or "none yet"
+                raise ValueError(f"There is no sketch called {name!r}. There are: {known}")
+            if state["picked"] != name:
+                state["picked"] = name
+                self._commit(state, self._built)
+            return self._brief()
+
+    @_action(
+        f"Wait up to {CHOOSING_TIME:.0f} seconds for the person to press the button on the sketch they like.",
+        read_only=True,
+    )
+    def wait_for_choice(self) -> str:
+        with self._changed:
+            if not self._state["ideas"]:
+                raise ValueError("There are no sketches to choose from. Use sketch_idea first")
+            self._changed.wait_for(lambda: self._state["picked"] or not self._state["ideas"], CHOOSING_TIME)
+            if self._state["picked"]:
+                return self._brief()
+            if not self._state["ideas"]:
+                return "They put the sketches away. Ask what they would like instead."
+            return "They haven't chosen yet. Stop here, and ask them to tell you which one they like or what to change."
+
+    @_action("Put the sketches away.", for_ai=False)
+    def clear_ideas(self) -> str:
+        with self._lock:
+            state = self._copy()
+            state["ideas"], state["picked"] = [], ""
+            self._commit(state, self._built)
+            return "Put the sketches away."
+
+    @staticmethod
+    def _use_sketch(state: dict) -> None:
+        """Stand the design where the chosen sketch was, and put the sketches away."""
+        for idea in state["ideas"]:
+            if idea["name"] == state["picked"]:
+                state["stand"] = idea["stand"]
+        state["ideas"], state["picked"] = [], ""
+
     def _commit_design(self, state: dict) -> None:
         """Keep a design that was against the right wall there, even if its width changes."""
         if self._built.parts and self._state["stand"] == state["stand"]:
@@ -569,14 +772,16 @@ class Workspace:
         self._commit(state)
 
     @_action(
-        "Save a design, replacing the last one. It must be a complete plan. See the server's "
+        "Save a design, replacing the last one. It must be a complete plan, so use edit_design for "
+        "changes. See the server's "
         "instructions for its fields, or example_design for an example.",
-        {"plan": {"type": "object"}}, ("plan",),
+        {"plan": {"type": "object"}}, ("plan",), from_sketch=True,
     )
     def save_design(self, plan: dict) -> str:
         with self._lock:
             state = self._copy()
             state["plan"] = plan
+            self._use_sketch(state)
             self._commit_design(state)
             low, high = _bounds(self._built.parts)
             size = " x ".join(f"{b - a:.0f}" for a, b in zip(low, high))
@@ -584,7 +789,7 @@ class Workspace:
 
     @_action(
         "Change some of the design's named sizes, leaving the rest of the plan alone.",
-        {"sizes": {"type": "object"}}, ("sizes",),
+        {"sizes": {"type": "object"}}, ("sizes",), for_ai=False,  # AIs have edit_design.
     )
     def change_sizes(self, sizes: dict) -> str:
         with self._lock:
@@ -599,17 +804,42 @@ class Workspace:
             return self._summary("Changed the design.")
 
     @_action(
-        "Stand the finished design somewhere else in the room.",
+        "Change parts of the design without sending all of it again. This is the quick way to fix problems. "
+        "Everything is changed together, and names and numbers mean the plan as it was before.",
         {
-            "middle": _note(_PLACE, "x of its middle, from left to right"),
-            "back": _note(_PLACE, "y of its furthest back point"),
-            "bottom": _note(_PLACE, "z of its lowest point"),
-            "turn": _note(_PLACE, "Degrees anticlockwise from above. -90 puts its back against the right wall."),
+            "name": _NAME,
+            "sizes": _note({"type": "object"}, "Named sizes to change or add. null removes one. Put a new size before an old one that uses it."),
+            "mirror": {"type": "object"},
+            "change": _each("Entries to change", {
+                "list": _LIST, "which": _WHICH, "set": _note({"type": "object"}, "Only the fields that change"),
+            }, ("list", "which", "set")),
+            "add": _each("Entries to add", {
+                "list": _LIST, "entry": {"type": "object"}, "before": {**_WHICH, "description": "The entry to put it before. Leave out for the end."},
+            }, ("list", "entry")),
+            "remove": _each("Entries to remove", {"list": _LIST, "which": _WHICH}, ("list", "which")),
         },
+        from_sketch=True,
     )
-    def move_design(self, **changes: float) -> str:
+    def edit_design(self, **changes) -> str:
         with self._lock:
             state = self._copy()
+            if state["plan"] is None:
+                raise ValueError("There is no design yet. Use save_design to make one")
+            if not any(changes.values()):
+                raise ValueError("Say what to change")
+            state["plan"] = edit_plan(state["plan"], **changes)
+            self._use_sketch(state)
+            self._commit_design(state)
+            return self._summary("Changed the design.")
+
+    @_action("Stand the finished design somewhere else in the room.", {"inside": _INSIDE, **_STAND})
+    def move_design(self, inside: str | None = None, **changes: float) -> str:
+        with self._lock:
+            state = self._copy()
+            if inside is not None:
+                if self._built.project is None:
+                    raise ValueError("There is no design to move yet")
+                changes = self._stand_inside(state, inside, *_bounds(self._built.project.parts))
             state["stand"].update(changes)
             self._commit(state)
             return self._summary("Moved the design.")
@@ -892,6 +1122,10 @@ class Workspace:
             return {
                 "version": self.version, "room": state["room"], "shapes": state["shapes"],
                 "spaces": state["spaces"], "items": items, "design": design,
+                "ideas": [
+                    {"name": idea["name"], "about": idea["about"], **scene.idea_outline(idea)} for idea in state["ideas"]
+                ],
+                "picked": state["picked"],
                 "problems": built.problems, "to_do": built.to_do, "advice": built.advice,
                 "missing": [{"text": str(one), "tools": one.tools} for one in built.missing],
                 "undo": bool(self._undo), "redo": bool(self._redo),

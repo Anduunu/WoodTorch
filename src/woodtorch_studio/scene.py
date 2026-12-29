@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 
 import torch
@@ -84,6 +85,60 @@ def floor_quads(room: Room) -> list[Quad]:
 def solid_quads(solid: Solid) -> list[Quad]:
     corners = solid.corners.tolist()
     return [([tuple(corners[i]) for i in face], "") for face in solid.faces]
+
+
+def idea_outline(idea: Mapping) -> dict[str, list]:
+    """A rough sketch as it stands in the room: the corners of its boxes, and its lines.
+
+    Corners go in the order x, then y, then z, with the lower one first. It is placed in the
+    same way as ``woodtorch.stand`` places a design."""
+    turn = math.radians(idea["stand"]["turn"])
+    c, s = math.cos(turn), math.sin(turn)
+
+    def turned(x: float, y: float, z: float) -> Point:
+        return x * c - y * s, x * s + y * c, z
+
+    boxes = [
+        [turned(x + w * (i & 1), y + d * (i >> 1 & 1), z + h * (i >> 2)) for i in range(8)]
+        for x, y, z, w, d, h in idea["boxes"]
+    ]
+    lines = [[turned(*line[:3]), turned(*line[3:])] for line in idea["lines"]]
+    xs, ys, zs = zip(*(point for shape in (*boxes, *lines) for point in shape))
+    shift = (
+        idea["stand"]["middle"] - (min(xs) + max(xs)) / 2, idea["stand"]["back"] - max(ys),
+        idea["stand"]["bottom"] - min(zs),
+    )
+
+    def place(shapes: list) -> list:
+        return [[[round(v + by, 2) for v, by in zip(point, shift)] for point in shape] for shape in shapes]
+
+    return {"boxes": place(boxes), "lines": place(lines)}
+
+
+def space_box(room: Mapping, space: Mapping) -> tuple[Point, Point]:
+    """The lowest and highest corners of a space in a wall, from their saved sizes."""
+    back = space["wall"] == "back"
+    end = room["width" if back else "depth"] - space["from_corner"]
+    near = room["depth" if back else "width"]
+    along, deep = (end - space["width"], end), (near, near + space["depth"])
+    x, y = (along, deep) if back else (deep, along)
+    return (x[0], y[0], space["up"]), (x[1], y[1], space["up"] + space["height"])
+
+
+def rough_shapes(parts: Mapping[str, PlacedBoard]) -> dict[str, dict[str, list[float]]]:
+    """Each part as a box or a sloping line, in the form that a rough sketch uses."""
+    shapes = {}
+    for name, part in parts.items():
+        low, high = part.corners.amin(0), part.corners.amax(0)
+        square = (part.rotation.abs() > 0.999).sum() == 3
+        if square:
+            shapes[name] = {"box": [round(v, 1) + 0.0 for v in (*low.tolist(), *(high - low).tolist())]}
+        else:
+            # The board runs along its own x, from its start to its end.
+            half = part.rotation[:, 0] * part.board.length / 2
+            middle = (low + high) / 2
+            shapes[name] = {"line": [round(v, 1) + 0.0 for v in (*(middle - half).tolist(), *(middle + half).tolist())]}
+    return shapes
 
 
 def triangles(quads: list[Quad]) -> tuple[list[list[Point]], list[str]]:

@@ -19,11 +19,14 @@ class Reply(NamedTuple):
 
 
 class Assistant(ABC):
+    about = ""  # Anything the person should know before using it, such as who pays.
+
     @abstractmethod
-    def reply(self, message: str, mcp_url: str) -> Iterator[Reply]:
+    def reply(self, message: str, mcp_url: str, careful: bool = False) -> Iterator[Reply]:
         """Answer a message, remembering the conversation so far.
 
-        The AI should use the tools at ``mcp_url``. Raise ``RuntimeError`` with a
+        The AI should use the tools at ``mcp_url``. ``careful`` means that it is about to make a
+        full design, so a slower and better model may be worth it. Otherwise, be quick. Raise ``RuntimeError`` with a
         plain-English message if something goes wrong.
         """
 

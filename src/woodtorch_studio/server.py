@@ -9,25 +9,33 @@ from __future__ import annotations
 import json
 import sys
 import threading
+import time
 import traceback
 import webbrowser
+from collections.abc import Iterator
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import import_module
+from importlib.util import find_spec
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
-from woodtorch import render
+# Don't import woodtorch here. It loads PyTorch, which is slow, and the page opens first to say so.
 from woodtorch_studio import mcp
-from woodtorch_studio.assistant import Assistant
-from woodtorch_studio.workspace import Workspace
+from woodtorch_studio.assistant import Assistant, Reply
+
+if TYPE_CHECKING:
+    from woodtorch_studio.workspace import Workspace
 
 _HERE = Path(__file__).parent
 _FILES = {
     "/": (_HERE / "page" / "index.html", "text/html; charset=utf-8"),
     "/studio.css": (_HERE / "page" / "studio.css", "text/css; charset=utf-8"),
     "/studio.js": (_HERE / "page" / "studio.js", "text/javascript; charset=utf-8"),
+    "/ideas.js": (_HERE / "page" / "ideas.js", "text/javascript; charset=utf-8"),
     "/pencil.js": (_HERE / "page" / "pencil.js", "text/javascript; charset=utf-8"),
-    "/caveat.woff": (Path(render.__file__).with_name("fonts") / "caveat.woff", "font/woff"),
+    "/caveat.woff": (Path(find_spec("woodtorch").origin).with_name("fonts") / "caveat.woff", "font/woff"),
 }
 _PAGE_RULES = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"
 _BOOKLET_RULES = (
@@ -40,14 +48,49 @@ _LONGEST_MESSAGE = 4000
 class StudioServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, workspace: Workspace, assistant: Assistant | None = None, port: int = 8765) -> None:
+    def __init__(self, workspace: Workspace | None, assistant: Assistant | None = None, port: int = 8765) -> None:
+        """Without a workspace, requests wait until ``load`` has opened one."""
         super().__init__(("127.0.0.1", port), _Handler)
         self.workspace, self.assistant = workspace, assistant
+        self.steps: list[dict] = []  # What is being loaded, for the page to show.
+        self.problem = ""
+        self.loaded = threading.Event()
+        if workspace is not None:
+            self.loaded.set()
         self.port = self.server_address[1]
         self.url = f"http://127.0.0.1:{self.port}"
         self.hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
         self.transcript: list[dict] = []
         self.talking = threading.Lock()
+
+    def load(self, folder: Path, workshop: Path | None = None) -> None:
+        """Load the slow packages and open the saved work, saying how it is going."""
+        def open_work() -> None:
+            self.workspace = import_module("woodtorch_studio.workspace").Workspace(folder, workshop)
+
+        steps = {
+            "PyTorch, for the maths": lambda: import_module("torch"),
+            "WoodTorch, for the woodwork": lambda: import_module("woodtorch_studio.workspace"),
+            "Your saved work and workshop": open_work,
+        }
+        self.steps = [{"text": text, "done": False} for text in steps]
+        try:
+            for step, run_step in zip(self.steps, steps.values()):
+                print(f"Loading: {step['text']}...", end=" ", flush=True)
+                started = time.perf_counter()
+                run_step()
+                step["done"] = True
+                print(f"done in {time.perf_counter() - started:.0f} s", flush=True)
+            print("Ready.", flush=True)
+        except ValueError as error:
+            self.problem = f"{error}."
+        except Exception:
+            traceback.print_exc()
+            self.problem = "WoodTorch couldn't be loaded. The window that you started it from says why."
+        finally:
+            if self.problem:
+                print(f"\n{self.problem}", flush=True)
+            self.loaded.set()
 
     def handle_error(self, request, client_address) -> None:
         if not isinstance(sys.exception(), ConnectionError):  # Those only mean that a page was closed.
@@ -89,21 +132,36 @@ class _Handler(BaseHTTPRequestHandler):
             self._refuse(HTTPStatus.FORBIDDEN, "Open the Studio from its own address")
         return allowed
 
+    def _workspace(self) -> Workspace | None:
+        """The person's work, once it has loaded. Refuses the request if it couldn't be."""
+        self.server.loaded.wait()
+        if self.server.workspace is None:
+            self._refuse(HTTPStatus.SERVICE_UNAVAILABLE, self.server.problem)
+        return self.server.workspace
+
     def do_GET(self) -> None:
         if not self._is_local():
             return
-        url, workspace = urlsplit(self.path), self.server.workspace
+        url, server = urlsplit(self.path), self.server
         query = {name: values[0] for name, values in parse_qs(url.query).items()}
         if url.path in _FILES:
             path, kind = _FILES[url.path]
             self._send(path.read_bytes(), kind)
-        elif url.path == "/api/view":
+            return
+        if url.path == "/api/loading":
+            self._json({"ready": server.workspace is not None and server.loaded.is_set(), "steps": server.steps, "problem": server.problem})
+            return
+        workspace = self._workspace()
+        if workspace is None:
+            return
+        if url.path == "/api/view":
             self._json(workspace.view())
         elif url.path == "/api/changes":
             after = query.get("after", "")
             self._json({"version": workspace.wait(int(after) if after.isdecimal() else 0, 20)})
         elif url.path == "/api/chat":
-            self._json({"ready": self.server.assistant is not None, "said": self.server.transcript, "mcp": f"{self.server.url}/mcp"})
+            self._json({"ready": self.server.assistant is not None, "said": self.server.transcript,
+                        "about": self.server.assistant.about if self.server.assistant else "", "mcp": f"{self.server.url}/mcp"})
         elif url.path in ("/api/tool-picture", "/api/wood-picture"):
             draw = workspace.tool_picture if url.path == "/api/tool-picture" else workspace.wood_picture
             try:
@@ -132,9 +190,12 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self._is_local():
             return
-        path, workspace = urlsplit(self.path).path, self.server.workspace
+        path = urlsplit(self.path).path
         body = self._body(_MOST_MODEL if path == "/api/model" else _MOST_JSON)
         if body is None:
+            return
+        workspace = self._workspace()
+        if workspace is None:
             return
         try:
             if path == "/api/model":
@@ -206,15 +267,26 @@ class _Handler(BaseHTTPRequestHandler):
                 message = f"(They have {selected[:100]!r} selected.)\n{message}"
             listening = True
             try:
-                for kind, text in server.assistant.reply(message, f"{server.url}/mcp"):
+                for kind, text in self._answers(message, data.get("making") is True):
                     if kind == "text":
                         said["text"] += text
+                    elif said["text"] and not said["text"].endswith("\n"):
+                        said["text"] += "\n\n"  # What it says next is a new thought.
                     listening = listening and self._line({"kind": kind, "text": text})
             except RuntimeError as error:
                 said["text"] += f"\n{error}"
                 self._line({"kind": "problem", "text": str(error)})
         finally:
             server.talking.release()
+
+    def _answers(self, message: str, making: bool) -> Iterator[Reply]:
+        """The helper's answer. If a sketch is chosen meanwhile, by button or by message, it goes on to make it."""
+        server, url = self.server, f"{self.server.url}/mcp"
+        yield from server.assistant.reply(message, url, careful=making)
+        picked = server.workspace.picked
+        if picked and not making:
+            yield Reply("doing", "Working out the design")
+            yield from server.assistant.reply(f"Make “{picked}”, the sketch I chose.", url, careful=True)
 
     def _line(self, value: dict) -> bool:
         """Send one line. If the page has gone, carry on, so that the work isn't lost."""
@@ -246,8 +318,12 @@ def run(
     """
     folder = Path(folder) if folder is not None else Path.home() / "WoodTorch"
     workshop = Path(workshop) if workshop is not None else usual_workshop(folder)
-    server = StudioServer(Workspace(folder, workshop), assistant, port)
-    print(f"WoodTorch Studio is at {server.url}\nYour work is saved in {folder}\nYour workshop is saved in {workshop}\nPress Ctrl+C to stop.")
+    server = StudioServer(None, assistant, port)
+    print(
+        f"WoodTorch Studio is at {server.url}\nYour work is saved in {folder}\nYour workshop is saved in {workshop}\n"
+        "Press Ctrl+C to stop.\n", flush=True,
+    )
+    threading.Thread(target=server.load, args=(folder, workshop), daemon=True).start()
     if open_browser:
         webbrowser.open(server.url)
     try:

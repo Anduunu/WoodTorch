@@ -2,6 +2,7 @@
 // asks it to make every change. See workspace.py for what it can be asked to do.
 
 import { Camera, Sketch, add, dot, shifted, stretched } from "./pencil.js";
+import { drawIdea, ideaPoints } from "./ideas.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("sketch"), notes = $("notes");
@@ -20,6 +21,7 @@ const START = {
 let view = null; // The server's latest view of everything.
 let chosen = null; // {type: "shape" | "space" | "wood" | "room", name, part}
 let hover = null, drag = null, sketch = null;
+let trying = null; // The name of the rough idea that is shown in the room.
 const camera = new Camera();
 
 /** Make an element. Text is always set as text, so names can't add anything to the page. */
@@ -132,6 +134,7 @@ function redraw() {
       const index = view.spaces.findIndex((s) => s.name === chosen.name);
       target = { name: `${view.spaces[index].wall} wall`, group: "wall", part: index };
     }
+    sketch.fadeWood = Boolean(idea());
     sketch.draw(camera, target);
     drawNotes();
   });
@@ -237,6 +240,7 @@ function outline({ low, high }) {
 
 function drawNotes() {
   notes.replaceChildren();
+  if (idea()) drawIdea(notes, idea(), camera, ideaStarted.get(ideaKey(idea())), 1.7);
   if (chosen?.type === "room") {
     const { width, depth, height } = view.room;
     measure([0, 0, 0], [width, 0, 0], [0, -100, 0], mm(width));
@@ -455,8 +459,9 @@ function look(from) {
   if (from === "wood" && view.design) points = sketch.items.filter((i) => i.group === "wood").flatMap((i) => i.corners);
   // Keep clear of the panel on the left, and of the card at the bottom.
   const edge = from === "wood" ? 60 : 24, wide = camera.width > 700;
+  const card = [$("ideas"), $("empty")].find((c) => !c.hidden);
   camera.frame(points, {
-    left: edge + (wide ? 250 : 0), right: edge, top: edge + 40, bottom: edge + ($("empty").hidden ? 0 : $("empty").offsetHeight + 12),
+    left: edge + (wide ? 250 : 0), right: edge, top: edge + 40, bottom: edge + (card ? card.offsetHeight + 12 : 0),
   });
   redraw();
 }
@@ -471,6 +476,7 @@ function chooseHit(hit, clicked = false) {
 }
 
 function choose(next) {
+  if (next?.type === "wood" && idea()) { trying = null; showIdeas(); } // Look at the real design again.
   chosen = next;
   showDetails();
   showThings();
@@ -577,11 +583,71 @@ function woodDetails(box) {
   );
 }
 
+// Rough ideas, to choose from before anything is designed.
+
+const ideaStarted = new Map(); // When each idea began to be drawn, so that it is only drawn once.
+const ideaKey = (one) => JSON.stringify(one);
+const idea = () => view?.ideas.find((one) => one.name === trying);
+
+/** Take in the ideas in a new view, and try out the newest one. */
+function newIdeas(first) {
+  const keys = new Set(view.ideas.map(ideaKey));
+  for (const key of ideaStarted.keys()) if (!keys.has(key)) ideaStarted.delete(key);
+  for (const one of view.ideas) {
+    if (ideaStarted.has(ideaKey(one))) continue;
+    ideaStarted.set(ideaKey(one), first ? -Infinity : performance.now());
+    trying = one.name;
+    if (chosen?.type === "wood") chosen = null;
+    // Show it, unless they are in the middle of adding a tool.
+    if (!first && tab() !== "design" && !document.querySelector("dialog[open]")) location.hash = "#design";
+  }
+  if (view.picked) trying = view.picked;
+  else if (trying && !idea()) trying = null;
+}
+
+const busy = () => $("ask").querySelector("button").disabled; // Also when there is no helper.
+let ideasShown = "";
+function showIdeas() {
+  const now = JSON.stringify([view.ideas, view.picked, trying, busy()]);
+  if (now === ideasShown) return;
+  ideasShown = now;
+  const opened = $("ideas").hidden && view.ideas.length > 0;
+  $("ideas").hidden = !view.ideas.length;
+  $("ideas").parentElement.classList.toggle("sketching", view.ideas.length > 0);
+  const seen = idea();
+  $("ideas-tip").textContent = view.picked && busy()
+    ? ready ? `Making “${view.picked}”` : "Chosen. If your AI doesn't start, tell it: “Make the one I chose.”"
+    : seen?.about || "A quick sketch, so details may change.";
+  $("idea-make").hidden = !seen || (Boolean(view.picked) && busy());
+  $("idea-cards").replaceChildren(...view.ideas.map((one) => {
+    const picture = svg("svg", { "aria-hidden": "true", viewBox: "0 0 104 56" }), small = new Camera();
+    [small.width, small.height] = [104, 56];
+    small.frame(ideaPoints(one), { left: 4, right: 4, top: 4, bottom: 4 });
+    drawIdea(picture, one, small, ideaStarted.get(ideaKey(one)), 1);
+    return make("button", {
+      className: "card", ariaPressed: String(one.name === trying), title: `${one.name}. ${one.about}`,
+      onclick: () => { trying = one.name; if (chosen?.type === "wood") choose(null); showIdeas(); redraw(); },
+    }, picture, make("b", {}, one.name));
+  }));
+  if (opened && sketch) {
+    if ($("ideas").offsetParent) look("corner");
+    else framed = false; // Fit the view when the tab is next shown.
+  }
+}
+
+async function pick(name) {
+  if (!await act("choose_idea", { name }) || !ready) return;
+  // If the helper is still answering, it will see the choice and carry on by itself.
+  if (!busy()) ask(`Make “${name}”, the sketch I chose.`, true);
+}
+
 // The rest of the page.
 
 function show(next) {
   if (!next) return;
+  const first = !view;
   view = next;
+  newIdeas(first);
   if (sketch) {
     sketch.setItems(view.items);
     const clashing = new Set(view.problems.flatMap((p) => p.parts));
@@ -591,8 +657,9 @@ function show(next) {
   if (chosen?.part && !view.design.parts[chosen.part]) chosen = { type: "wood" };
   $("undo").disabled = !view.undo;
   $("redo").disabled = !view.redo;
-  $("empty").hidden = Boolean(view.design);
+  $("empty").hidden = Boolean(view.design) || view.ideas.length > 0;
   $("look-wood").disabled = !view.design;
+  showIdeas();
   showDetails();
   showThings();
   showProblems();
@@ -866,26 +933,32 @@ async function startChat() {
   ready = chat.ready;
   $("said").replaceChildren();
   if (!ready) {
-    say("helper", "No AI is connected to this chat yet.\n\nYou can still set up your room and choose your wood, and set up your tools in the Workshop. Any AI app that works with MCP can design with you too. Give it this address:").append(make("br"), make("code", {}, chat.mcp));
+    say("helper", "This chat needs Claude Code, which isn't on this computer or is turned off. Install it, then start the Studio again.\n\nYou can still set up your room, your wood and your Workshop. Or use another AI app that works with MCP. Type to it in its own window, and its designs will appear here. Give it this address:").append(make("br"), make("code", {}, chat.mcp));
     $("words").disabled = true;
     $("ask").querySelector("button").disabled = true;
-  } else if (!chat.said.length) say("helper", "Hello! Tell me about your space and what you'd like to make. For example: “I have an alcove 700 mm wide and 200 mm deep. I'd like two shelves in it.”");
+  } else if (!chat.said.length) say("helper", "Hello! Tell me about your space and what you'd like to make. For example: “I have an alcove 700 mm wide and 200 mm deep. I'd like two shelves in it.”" + (chat.about ? `\n\n${chat.about}` : ""));
   for (const { who, text } of chat.said) if (text) say(who, text);
 }
 
-$("ask").addEventListener("submit", async (event) => {
+$("ask").addEventListener("submit", (event) => {
   event.preventDefault();
-  const message = $("words").value.trim(), button = $("ask").querySelector("button");
-  if (!message || !ready || button.disabled) return;
+  const message = $("words").value.trim();
+  if (!message || !ready || busy()) return;
   $("words").value = "";
+  ask(message);
+});
+
+async function ask(message, making = false) {
+  const button = $("ask").querySelector("button");
   button.disabled = $("new-chat").disabled = true;
+  showIdeas();
   say("you", message);
   const doing = say("doing", "Thinking…");
   let bubble = null;
   try {
     const selected = tab() === "design" && chosen && chosen.type !== "room" ? chosen.part || chosen.name || view.design?.name : undefined;
     const response = await fetch("/api/chat", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, selected }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, selected, making }),
     });
     if (!response.ok) throw new Error((await response.json()).error);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -914,8 +987,9 @@ $("ask").addEventListener("submit", async (event) => {
     doing.remove();
     button.disabled = $("new-chat").disabled = false;
     $("words").focus();
+    showIdeas();
   }
-});
+}
 $("words").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("ask").requestSubmit(); }
 });
@@ -943,6 +1017,8 @@ function freeName(name) {
   return next;
 }
 $("room").addEventListener("click", () => choose({ type: "room" }));
+$("idea-make").addEventListener("click", () => pick(trying));
+$("ideas-away").addEventListener("click", () => act("clear_ideas"));
 $("undo").addEventListener("click", () => act("undo"));
 $("redo").addEventListener("click", () => act("redo"));
 $("example").addEventListener("click", async () => { if (await act("load_example")) { choose({ type: "wood" }); look("corner"); } });
@@ -963,7 +1039,27 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Delete" && designing && ["shape", "space"].includes(chosen?.type)) act("remove_thing", { name: chosen.name });
 });
 
+/** Say what is being loaded until the Studio is ready to use. */
+async function load() {
+  for (;;) {
+    try {
+      const { ready: done, steps, problem } = await send("/api/loading");
+      if (done) break;
+      const now = steps.findIndex((step) => !step.done);
+      $("loading-steps").replaceChildren(...steps.map((step, i) => make("li", { className: step.done ? "done" : i === now && !problem ? "now" : "" }, step.text)));
+      $("loading-problem").textContent = problem;
+      $("loading-problem").hidden = !problem;
+      if (problem) return false;
+    } catch { /* It may only be busy, so try again. */ }
+    await new Promise((done) => setTimeout(done, 300));
+  }
+  $("loading").remove();
+  for (const part of document.querySelectorAll("[inert]")) part.inert = false;
+  return true;
+}
+
 async function start() {
+  if (!await load()) return;
   try { sketch = new Sketch(canvas); } catch (error) { tell(error.message); clearTimeout(messageTimer); }
   show(await send("/api/view"));
   showTab();
