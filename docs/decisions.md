@@ -10,7 +10,7 @@ left out. Newest first.
   by the order given. `Project.cut` takes one saw or several.
 - **Why:** two saws can both suit a cut, but one is easier. A band saw is best along a board, and a tenon saw is easier
   across a long one, which is awkward to slide sideways. Scores on each saw mean that a new one, such as a mitre
-  saw, needs no changes elsewhere.
+  saw, needs no changes elsewhere. `Saw` refuses a class without them, so none can be forgotten.
 - **Left out:** ranking by the size of the wood or how many pieces there are, and choosing between saws in the Studio. That
   needs instructions for the band saw first.
 

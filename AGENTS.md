@@ -25,8 +25,8 @@ says what a project needs that its toolbox lacks, and `Supplies` what someone ne
 `arrange` finds a place for everything in a workshop. The Studio is a first version of a page for
 beginners.
 `Project` only takes cuts across a board through its top, measured from its start, until the others have
-instructions. The band saw can be kept in a workshop, but instructions can't explain it yet, and `find_hold` has a
-TODO for checks on wood that is moved past the blade.
+instructions. The band saw can be kept in a workshop, but instructions can't explain it yet. Clamp checks don't work
+for wood that is pushed past a blade, so it first needs checks for fingers and push sticks: see the TODO in `find_hold`.
 Not started: cuts that stop partway and half-laps, screws that collide, fixing to walls, and CAD export. Update this section
 as that changes.
 
@@ -46,7 +46,7 @@ needs.
 - **Saw:** each kind of saw is its own class, and says in `advice` which cuts it suits: good, hard or impossible.
   It refuses only the impossible, using sizes that can be measured. `Saw`, in `tools/saws`, does the rest for them all.
   When several can make a cut, `rank_saws` puts them in order: first by that advice, then by `convenience`, which scores
-  each direction of cut from 1 to 3. Every new saw needs both. A project given several saws uses the easiest.
+  each direction of cut from 1 to 3. Every new saw needs both, and `Saw` refuses a class without the scores. A project given several saws uses the easiest.
 - **Band saw:** always has a fence and every cut uses it, so cuts are parallel to an end, edge or face of the board
   and within the fence's reach.
 - **Holding:** wood must be held in two places for every cut with a hand saw, on the same side of the line and clear of
@@ -268,7 +268,8 @@ Keep the tests quick, because they must run on slow computers. Drawing is the sl
   before and after. It is made by `scripts/make_operations_sheet.py`, so change that and run it, never the sheet.
   - **Add to it** whenever there is a new operation, or a new situation for an existing one, such as another
     kind of cut, joint or board shape. Give each its code, pictures, data and limits, in a `fold` of its own. Only show
-    cuts that can really be made, held on a bench as `first_hold` says.
+    cuts that can really be made, held on a bench as `first_hold` says, or against the
+    fence for a machine.
   - **Review it** whenever you change `board`, `operation.py`, `placement`, `connections` or a tool that works
     on wood, such as `tools/tenon_saw.py`. Read the words and look at the pictures, including what it says
     can't be done yet. The test only notices when the numbers or words differ from what the script gives.

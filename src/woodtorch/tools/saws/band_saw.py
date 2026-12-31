@@ -20,7 +20,8 @@ class BandSaw(Saw):
     front (-y). The column is on the left (-x). The parts whose names start with "fence" slide
     along x. As modelled, the fence is 100 mm to the left of the blade.
 
-    Instructions can't explain how to use one yet.
+    Instructions can't explain how to use one yet. Nothing checks that fingers stay clear of the
+    blade, or when a push stick is needed: see the TODO in ``find_hold``.
     """
 
     name = "band saw"

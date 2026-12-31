@@ -16,8 +16,14 @@ def find_hold(board: Board, cut: Cut, way: Way) -> Hold | None:
     held, and the answer is for one of them.
     """
     # TODO: Tools that the wood is moved through, such as a band saw (not Saw.by_hand), need different
-    # checks. The wood isn't clamped. Instead, check that it can lie flat on the machine's table, that it is
-    # big enough to guide with hands well away from the blade, and that it fits beside and under the machine.
+    # checks. These clamp checks don't work for them, because hands push the wood instead of clamps holding it,
+    # so for now such cuts aren't checked at all. Before instructions can use one, check:
+    # - Fingers: hands stay well away from the blade, and out of line with it, for the whole cut.
+    # - Push sticks: when a piece is too small or narrow for that, or near the end of the cut, one is needed. It
+    #   should be a tool in the toolbox, in the rules in ``needs`` and in the pictures.
+    # - Too small: some pieces can't be cut safely even with a push stick. Refuse them and say what to do instead.
+    # - Support: the wood lies flat on the machine's table, and fits beside and under the machine.
+    # Take the distances from a cited source, not a guess.
     if cut.into not in ("top", "bottom"):
         return None  # The board would stand up, and a cut right through leaves nothing below it to hold.
     holds = [(_hold_along if line.along else _hold_across)(line, way) for line in _lines(board, cut)]

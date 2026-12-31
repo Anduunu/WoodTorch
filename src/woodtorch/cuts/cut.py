@@ -10,6 +10,8 @@ _OPPOSITE = {
     "reference_edge": "far_edge", "far_edge": "reference_edge",
 }
 
+DIRECTIONS = ("across", "along", "through")  # The values of ``Cut.direction``.
+
 
 @dataclass(frozen=True, eq=False)
 class Cut:

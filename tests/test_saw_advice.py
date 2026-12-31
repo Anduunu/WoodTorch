@@ -127,16 +127,30 @@ def test_saws_that_are_as_easy_stay_in_order():
 
 def test_a_saw_that_finds_a_cut_hard_is_never_first():
     class Keen(TenonSaw):
-        convenience = {"across": 3, "along": 9, "through": 9}
+        convenience = {"across": 3, "along": 3, "through": 3}
 
     keen = Keen(0.5)
     assert keen.advice(make_board(), Cut("top", "reference_edge", 40)).worst is Practicality.HARD
     assert rank_saws([keen, BAND], make_board(), Cut("top", "reference_edge", 40))[0][0] is BAND
 
 
-@pytest.mark.parametrize("kind", [Saw, TenonSaw, BandSaw])
-def test_every_saw_scores_every_direction(kind):
-    assert set(kind.convenience) == {"across", "along", "through"}
+@pytest.mark.parametrize("scores", [
+    None, {}, {"across": 3}, {"across": 3, "along": 1, "through": 1, "up": 1},
+    {"across": 4, "along": 1, "through": 1}, {"across": 0, "along": 1, "through": 1},
+])
+def test_a_new_kind_of_saw_must_score_every_direction(scores):
+    with pytest.raises(TypeError, match="MitreSaw must say how convenient it is for each direction"):
+        type("MitreSaw", (Saw,), {} if scores is None else {"convenience": scores})
+
+
+def test_a_brand_of_saw_keeps_the_scores_of_its_kind():
+    class Brand(TenonSaw):
+        name = "brand's tenon saw"
+
+    assert Brand.convenience == TenonSaw.convenience
+
+
+def test_directions():
     assert {Cut("top", face, 10).direction for face in ("start", "end", "reference_edge", "far_edge")} == {"across", "along"}
     assert {Cut("start", face, 10).direction for face in ("top", "bottom")} == {"through"}
 

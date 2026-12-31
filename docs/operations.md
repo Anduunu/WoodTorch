@@ -33,7 +33,8 @@ towards the end as it crosses the board, and more than 90 leans back towards the
 
 ## Cut
 
-Saw straight through a board, across it or along it. Every cut here is shown on a bench, held as WoodTorch works out.
+Saw straight through a board, across it or along it. Every cut here can really be made. Those with a hand saw are
+shown on a bench, held as WoodTorch works out, and those with a band saw are against its fence.
 
 <details>
 <summary><b>How a cut is described</b></summary>
@@ -233,6 +234,83 @@ edge, and for `beyond` that is the sawn one.
 </details>
 
 <details>
+<summary><b>Along the board, with a band saw</b></summary>
+
+A band saw is a machine, so the wood moves and the blade stays where it is. Nothing is clamped. The side that you
+measure from slides along the fence, which is locked 40 mm from the blade, and the table holds the wood up.
+
+```python
+from woodtorch import BandSaw
+
+band_saw = BandSaw(kerf=1)
+narrow, wide = band_saw.cut(board, Cut(into="top", measured_from="reference_edge", at=40))
+```
+
+<img src="operations/band-saw-before.svg" alt="A board pushed along a band saw's fence" width="49%">
+<img src="operations/band-saw-after.svg" alt="Two narrower boards" width="49%">
+
+|  | `board` | `narrow` | `wide` |
+| --- | --- | --- | --- |
+| `length` | 600 | 600 | 600 |
+| `width` | 90 | 40 | 49 |
+| `thickness` | 20 | 20 | 20 |
+| `start_angle` | 90 | 90 | 90 |
+| `end_angle` | 90 | 90 | 90 |
+| `wood` | pine | pine | pine |
+| `made_by` | None | `"saw_cut"` of `board`, output 0 | `"saw_cut"` of `board`, output 1 |
+| *worked out:* `far_length` | 600 | 600 | 600 |
+
+| `Operation` | Value |
+| --- | --- |
+| `kind` | `"saw_cut"` |
+| `inputs` | (`board`,) |
+| `faces`: into, measured_from | `('top', 'reference_edge')` |
+| `params`: at, angle, kerf | `(40, 90, 1)` |
+
+This is the same cut as with the tenon saw, but the band saw's kerf is wider, so `wide` is a little smaller. The fence
+goes up to 300 mm from the blade, and wood up to 150 mm thick fits under the guides.
+
+**Staying safe:** Keep your fingers out of line with the blade, and use a push stick near the end of the cut. Wear eye protection, but no gloves or loose sleeves. Read the machine's manual first.
+
+**Can't do yet:** appear in a project's instructions, because they can't explain a band saw.
+
+</details>
+
+<details>
+<summary><b>Through the thickness, with a band saw</b></summary>
+
+Woodworkers call this resawing. The board stands on its edge, with its bottom against the fence.
+
+```python
+lower, upper = band_saw.cut(board, Cut(into="far_edge", measured_from="bottom", at=10))
+```
+
+<img src="operations/thinner-before.svg" alt="A board standing on its edge against a band saw's fence" width="49%">
+<img src="operations/thinner-after.svg" alt="Two thinner boards" width="49%">
+
+|  | `board` | `lower` | `upper` |
+| --- | --- | --- | --- |
+| `length` | 600 | 600 | 600 |
+| `width` | 90 | 90 | 90 |
+| `thickness` | 20 | 10 | 9 |
+| `start_angle` | 90 | 90 | 90 |
+| `end_angle` | 90 | 90 | 90 |
+| `wood` | pine | pine | pine |
+| `made_by` | None | `"saw_cut"` of `board`, output 0 | `"saw_cut"` of `board`, output 1 |
+| *worked out:* `far_length` | 600 | 600 | 600 |
+
+| `Operation` | Value |
+| --- | --- |
+| `kind` | `"saw_cut"` |
+| `inputs` | (`board`,) |
+| `faces`: into, measured_from | `('far_edge', 'bottom')` |
+| `params`: at, angle, kerf | `(10, 90, 1)` |
+
+A tenon saw can't do this, because its stiff back stops it and nothing would be left to hold.
+
+</details>
+
+<details>
 <summary><b>Which cuts suit the saw</b></summary>
 
 Where a cut goes doesn't depend on the saw, but how practical it is does. Ask the saw:
@@ -266,9 +344,9 @@ Depth is straight in from the face that the saw enters. Cuts across the grain ha
 When several saws can make a cut, `rank_saws` puts them in order. This is the cut along the board:
 
 ```python
-from woodtorch import BandSaw, rank_saws
+from woodtorch import rank_saws
 
-saws = [saw, BandSaw(kerf=1)]
+saws = [saw, band_saw]
 ranked = rank_saws(saws, board, Cut(into="top", measured_from="reference_edge", at=40))
 easiest, advice = ranked[0]
 ```

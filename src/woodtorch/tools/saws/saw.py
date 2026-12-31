@@ -8,7 +8,7 @@ from torch import Tensor
 from woodtorch._tensors import Number, as_tensors, require
 from woodtorch.board import Board
 from woodtorch.connections import Advice
-from woodtorch.cuts import Cut, Practicality, split
+from woodtorch.cuts import DIRECTIONS, Cut, Practicality, split
 from woodtorch.tools.tool import Tool
 
 
@@ -22,11 +22,21 @@ class Saw(Tool):
 
     ``convenience`` scores each ``Cut.direction``: 3 for what the saw is made for, 2 for what it does
     well, and 1 for what another saw would do more easily. ``rank_saws`` uses it to choose between
-    saws that all suit a cut. The scores are rules of thumb.
+    saws that all suit a cut. The scores are rules of thumb. Every kind of saw must have them.
     """
 
     by_hand: bool = True
-    convenience: Mapping[str, int] = {"across": 1, "along": 1, "through": 1}
+    convenience: Mapping[str, int]
+
+    def __init_subclass__(cls, **options: object) -> None:
+        """Refuse a new kind of saw that can't be ranked against the others."""
+        super().__init_subclass__(**options)
+        scores = getattr(cls, "convenience", {})
+        if set(scores) != set(DIRECTIONS) or not set(scores.values()) <= {1, 2, 3}:
+            raise TypeError(
+                f"{cls.__name__} must say how convenient it is for each direction of cut, so that saws can be ranked. "
+                'Set convenience to a score from 1 to 3 for each, such as {"across": 2, "along": 1, "through": 1}'
+            )
 
     def __init__(self, kerf: Number, *, cad: str | Path | None = None, label: str = "", **sizes: float) -> None:
         super().__init__(cad=cad, label=label, **sizes)
