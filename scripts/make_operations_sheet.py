@@ -55,7 +55,14 @@ strip, wider = saw.cut(board, Cut(into="top", measured_from="reference_edge", at
 """
 
 THINNER = """
-lower, upper = saw.cut(board, Cut(into="start", measured_from="bottom", at=10))
+block, _ = saw.cut(board, at=60)
+lower, upper = saw.cut(block, Cut(into="start", measured_from="bottom", at=10))
+"""
+
+ADVICE = """
+across = saw.advice(board, Cut(into="top", measured_from="start", at=350))
+along = saw.advice(board, Cut(into="top", measured_from="reference_edge", at=40))
+through = saw.advice(board, Cut(into="start", measured_from="bottom", at=10))
 """
 
 SLOPING_STRIPS = """
@@ -135,7 +142,7 @@ class Words:
 def run_snippets() -> dict:
     """Everything that the snippets make, by name."""
     made: dict = {}
-    for snippet in (CUT, ANGLED, FROM_END, LENGTHWAYS, THINNER, SLOPING_STRIPS, PLACE, GLUING, SCREWING, HELPING):
+    for snippet in (CUT, ANGLED, FROM_END, LENGTHWAYS, THINNER, SLOPING_STRIPS, ADVICE, PLACE, GLUING, SCREWING, HELPING):
         exec(snippet, made)
     return made
 
@@ -209,9 +216,10 @@ def joint_table(joint: Joint, params: str) -> str:
 
 
 def write_sheet(made: dict) -> str:
-    cuts = ("board", "piece", "offcut", "sloping", "rest", "tail", "body", "strip", "wider", "lower", "upper", "near", "beyond")
+    cuts = ("board", "piece", "offcut", "sloping", "rest", "tail", "body", "strip", "wider", "block", "lower", "upper", "near", "beyond")
     boards = {name: made[name] for name in cuts}
     names = {board: f"`{name}`" for name, board in boards.items()}
+    saw = made["saw"]
     pick = lambda *chosen: boards_table({name: boards[name] for name in chosen}, names)
     sloped = made["sloping"].made_by
     pairs = ", ".join(f"`{pair}`" for pair in made["touching"])
@@ -290,7 +298,7 @@ Use this when the piece you want is at the end of the board.
 """)
 
     lengthways = fold("Along the board, to make it narrower", f"""
-Woodworkers call this a rip cut.
+Woodworkers call this a rip cut. This one is hard with a tenon saw, as [the saw's advice](#cut) says.
 
 {code(LENGTHWAYS)}
 
@@ -304,13 +312,14 @@ The sawn faces are long grain, so they glue well.
 """)
 
     thinner = fold("Through the thickness, to make it thinner", f"""
-Woodworkers call this resawing. The saw goes in at one end and comes out at the other.
+The saw goes in at one end and comes out at the other. A tenon saw can only do this to a short block, because its
+stiff back stops it 70 mm in. This cut, stopped partway, will be half of a half-lap.
 
 {code(THINNER)}
 
-{pictures(("thinner-before", "A saw going into the end of a board"), ("thinner-after", "Two thinner boards"))}
+{pictures(("thinner-before", "A saw going into the end of a short block"), ("thinner-after", "Two thinner blocks"))}
 
-{pick("board", "lower", "upper")}
+{pick("block", "lower", "upper")}
 
 {cut_table(made["lower"], names)}
 """)
@@ -330,13 +339,30 @@ Both strips keep the sloping end, so they are different lengths. `length` is alw
 edge, and for `beyond` that is the sawn one.
 """)
 
+    suits = fold("Which cuts suit the saw", f"""
+Where a cut goes doesn't depend on the saw, but how practical it is does. Ask the saw:
+
+{code(ADVICE)}
+
+{table(["", "`worst`", "`reason`", "`fix`"], [
+    [f"`{name}`", made[name].worst.name, made[name].reason, made[name].fix or "None needed"] for name in ("across", "along", "through")
+])}
+
+A tenon saw works this out from two of its sizes, which you can set:
+
+{table(["`TenonSaw`", "Value", "Past it"], [
+    ["`max_depth`: blade below the stiff back", show(saw.max_depth), "The cut is refused, because the back won't fit into it"],
+    ["`max_along_grain`: half of `blade_length`, unless you set it", show(saw.max_along_grain), "The cut is made, but the advice is that it's hard. This is a rule of thumb"],
+])}
+
+Depth is straight in from the face that the saw enters. Cuts across the grain have no greatest distance.
+""")
+
     limits = fold("What cuts can't do yet", """
 - Stop part of the way through.
 - Tilt the blade, for a sloping edge.
 - Go in a `Project`, unless they are across the board and measured from its start. There are no instructions for the
   others yet, so a project refuses them.
-
-WoodTorch doesn't say how hard a cut is by hand. Long cuts along a board, and thinner ones, are slow with a tenon saw.
 """)
 
     placing = fold("Place the rail and leg", f"""
@@ -429,6 +455,8 @@ Saw straight through a board, in any of three directions: across it, along it, o
 
 {strips}
 
+{suits}
+
 {limits}
 
 ## Placing boards
@@ -495,7 +523,7 @@ def cut_scenes(made: dict, name: str, piece: str, offcut: str) -> dict[str, Scen
         along = vector(1, 0, 0) if into in ("top", "bottom") else vector(0, 1, 0)
         middle[axis] = (stop + restart) / 2
         if into == "start":
-            middle[0] = 60
+            middle[0] = 30
     turned = axes(along, torch.linalg.cross(up, along), up)
     saw = tool_item(made["saw"], middle, turned @ _tip(8))
 

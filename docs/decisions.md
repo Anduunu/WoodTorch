@@ -3,6 +3,17 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## Each saw says which cuts it suits (2026-12-31)
+
+- **Decision:** `TenonSaw.advice` rates a cut good, hard or impossible. `max_depth`, 70 mm, is the blade below its stiff
+  back, and deeper cuts are refused. `max_along_grain`, half the blade's length, is a rule of thumb, and longer cuts are
+  only called hard. Cuts across the grain have no greatest distance.
+- **Why:** the same cut can be easy with one saw and hopeless with another. One limit would either refuse slow cuts or
+  allow ones that can't be made. This also means that wood over 70 mm thick is now refused.
+- **Left out:** other saws. A bandsaw or table saw will be a class of its own, because how it is used, held and kept safe
+  differs too. A base class can come with the second saw. Also choosing between saws, sawing from both sides, and
+  entering these sizes in the Studio.
+
 ## One kind of cut, described by faces (2026-12-31)
 
 - **Decision:** a `Cut` names the face that the saw goes into and the face to measure from. It can go across a board,

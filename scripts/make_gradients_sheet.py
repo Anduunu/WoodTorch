@@ -77,13 +77,13 @@ def cut_table(angle: float) -> str:
     return table(["Result", *(f"`{name}`" for name in INPUTS)], rows)
 
 
-def lengthways_table(cut: Cut, size: str, names: tuple[str, str]) -> str:
+def lengthways_table(length: float, cut: Cut, size: str, names: tuple[str, str]) -> str:
     """The gradients of a cut that changes the board's width or thickness."""
     def pieces(length, width, thickness, at, kerf) -> tuple[Tensor, ...]:
         both = TenonSaw(kerf).cut(Board(length, width, thickness, "pine"), Cut(cut.into, cut.measured_from, at))
         return tuple(value for one in both for value in (getattr(one, size), one.volume))
 
-    values = numbers(600, 90, 20, cut.at, 0.5)
+    values = numbers(length, 90, 20, cut.at, 0.5)
     assert torch.autograd.gradcheck(pieces, tuple(value.clone().requires_grad_() for value in values))
     results = [f"`{name}.{field}`" for name in names for field in (size, "volume")]
     rows = [
@@ -116,7 +116,7 @@ See [operations.md](operations.md) for what each operation does.
 
 | Operation | Has gradients | Has none |
 | --- | --- | --- |
-| [Cut](#cut) | Every size, angle and volume of both pieces | |
+| [Cut](#cut) | Every size, angle and volume of both pieces | `advice.rating`: it only jumps between ratings |
 | [Place](#place) | Corners and faces | `contacts`: faces either touch or they don't |
 | [Glue](#glue-and-screw) | | `advice.rating`: it only jumps between ratings |
 | [Screw](#glue-and-screw) | `params`, which are the numbers you gave | `advice.rating` |
@@ -160,11 +160,11 @@ the whole cut. Raising `angle` moves only the far corner, because the near one s
 
 **Along the board,** 40 from the reference edge
 
-{lengthways_table(Cut("top", "reference_edge", 40), "width", ("strip", "wider"))}
+{lengthways_table(600, Cut("top", "reference_edge", 40), "width", ("strip", "wider"))}
 
-**Through the thickness,** 10 from the bottom
+**Through the thickness,** 10 from the bottom of a block 60 long
 
-{lengthways_table(Cut("start", "bottom", 10), "thickness", ("lower", "upper"))}
+{lengthways_table(60, Cut("start", "bottom", 10), "thickness", ("lower", "upper"))}
 
 Neither of these changes `length` here, because the ends are square. If an end slopes, a cut along the board
 also changes the length of one of its pieces.

@@ -2,7 +2,7 @@
 
 from woodtorch.board import Board
 from woodtorch.connections import Advice, Glue, Joint, Screw, Suitability
-from woodtorch.cuts import Cut
+from woodtorch.cuts import Cut, Practicality
 from woodtorch.instructions import instructions_html, save_instructions
 from woodtorch.needs import Missing, Supplies, missing_tools
 from woodtorch.operation import Operation
@@ -29,6 +29,7 @@ __all__ = [
     "Operation",
     "Pine",
     "PlacedBoard",
+    "Practicality",
     "Project",
     "QuickClamp",
     "Room",

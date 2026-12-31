@@ -1,9 +1,13 @@
-"""Full cuts in every direction. Cuts written as distances are in test_saw_cut.py."""
+"""Full cuts in every direction. Cuts written as distances are in test_saw_cut.py.
+
+What a saw can manage is in test_saw_advice.py, so most of these make the cut without one.
+"""
 
 import pytest
 import torch
 
 from woodtorch import Board, Cut, PlacedBoard, Project, TenonSaw, contacts
+from woodtorch.cuts import split
 
 SIZES = ("length", "far_length", "width", "thickness", "start_angle", "end_angle", "volume")
 # Every direction, with a face that the saw can go in through.
@@ -31,7 +35,7 @@ def sizes(board):
 ])
 def test_the_measured_side_is_exact_and_the_kerf_comes_out_of_the_other(way, size, whole):
     board = make_board()
-    piece, offcut = TenonSaw(kerf=0.5).cut(board, Cut(*way, at=15))
+    piece, offcut = split(board, Cut(*way, at=15), 0.5)
     before = sizes(board)
     for part, expected in ((piece, 15), (offcut, whole - 15.5)):
         assert getattr(part, size).item() == pytest.approx(expected)
@@ -60,7 +64,7 @@ def test_measuring_from_the_end_gives_the_same_pieces_the_other_way_round(angle)
 def test_pieces_and_sawdust_add_up_to_the_original(way):
     board = make_board(start_angle=70, end_angle=120)
     across = way[1] in ("start", "end")
-    piece, offcut = TenonSaw(kerf=0.5).cut(board, Cut(*way, at=200 if across else 15))
+    piece, offcut = split(board, Cut(*way, at=200 if across else 15), 0.5)
     # The sawdust is what a saw 15 mm in would leave between the two pieces.
     lean = (board.far_length - board.length) / board.width
     if across:
@@ -75,7 +79,7 @@ def test_pieces_and_sawdust_add_up_to_the_original(way):
 
 def test_sloping_ends_keep_their_slope_when_cut_lengthways():
     board = make_board(end_angle=45)  # 690 long at the far edge.
-    near, far = TenonSaw(kerf=0.5).cut(board, Cut("top", "reference_edge", at=40))
+    near, far = split(board, Cut("top", "reference_edge", at=40), 0.5)
     assert (near.length.item(), near.far_length.item()) == pytest.approx((600, 640))
     assert (far.length.item(), far.far_length.item()) == pytest.approx((640.5, 690))
     assert far.end_angle.item() == 45
@@ -85,7 +89,7 @@ def test_sloping_ends_keep_their_slope_when_cut_lengthways():
 def test_input_is_unchanged_and_history_is_recorded(way):
     board = make_board()
     before = sizes(board)
-    piece, offcut = TenonSaw(kerf=0.5).cut(board, Cut(*way, at=15))
+    piece, offcut = split(board, Cut(*way, at=15), 0.5)
     assert sizes(board) == before and board.made_by is None
     assert piece.made_by is offcut.made_by
     assert (piece.made_by.kind, piece.made_by.inputs, piece.made_by.faces) == ("saw_cut", (board,), way)
@@ -102,7 +106,7 @@ def test_the_usual_cut_records_its_faces_too():
 def test_gradients(way):
     def cut(length, width, thickness, start, end, at, kerf):
         board = Board(length, width, thickness, "pine", start_angle=start, end_angle=end)
-        return [getattr(part, name) for part in TenonSaw(kerf).cut(board, Cut(*way, at)) for name in SIZES[:4] + SIZES[-1:]]
+        return [getattr(part, name) for part in split(board, Cut(*way, at), kerf) for name in SIZES[:4] + SIZES[-1:]]
 
     inputs = tuple(f64(v).requires_grad_() for v in (24.0, 8.9, 3.8, 70.0, 110.0, 12.0 if way[1] in ("start", "end") else 1.5, 0.5))
     assert torch.autograd.gradcheck(lambda *values: [v for v in cut(*values) if v.requires_grad], inputs)
@@ -112,23 +116,23 @@ def test_gradients(way):
 def test_batch_matches_individual_cuts(way):
     ats, kerfs = f64([[12.0], [15.0]]), f64([0.4, 0.5, 0.6])
     board = make_board(end_angle=70)
-    batch = TenonSaw(kerfs).cut(board, Cut(*way, ats))
+    batch = split(board, Cut(*way, ats), kerfs)
     for i in range(2):
         for j in range(3):
-            for many, one in zip(batch, TenonSaw(kerfs[j]).cut(board, Cut(*way, ats[i, 0]))):
+            for many, one in zip(batch, split(board, Cut(*way, ats[i, 0]), kerfs[j])):
                 for name in SIZES:
                     torch.testing.assert_close(getattr(many, name).expand(2, 3)[i, j], getattr(one, name))
 
 
 def test_grain_still_runs_along_the_length():
-    piece, _ = TenonSaw(kerf=0.5).cut(make_board(), Cut("top", "reference_edge", at=40))
+    piece, _ = split(make_board(), Cut("top", "reference_edge", at=40), 0.5)
     faces = PlacedBoard(piece).faces
     assert faces["far_edge"].end_grain.item() == pytest.approx(0)  # The sawn face glues well.
     assert faces["end"].end_grain.item() == pytest.approx(1)
 
 
 def test_pieces_can_be_stacked_again():
-    lower, upper = TenonSaw(kerf=0.5).cut(make_board(), Cut("end", "bottom", at=20))
+    lower, upper = split(make_board(), Cut("end", "bottom", at=20), 0.5)
     assert set(contacts(PlacedBoard(upper, (0, 0, 20)), PlacedBoard(lower))) == {("bottom", "top")}
 
 
@@ -136,7 +140,7 @@ def test_pieces_can_be_stacked_again():
 @pytest.mark.parametrize("at", [0, -1, 1000, float("nan"), f64([15.0, 1000.0])])
 def test_cuts_that_miss_the_board_are_rejected(way, at):
     with pytest.raises(ValueError, match="Cut must"):
-        TenonSaw(kerf=0.5).cut(make_board(), Cut(*way, at=at))
+        split(make_board(), Cut(*way, at=at), 0.5)
 
 
 @pytest.mark.parametrize("into, measured_from, message", [
@@ -151,7 +155,7 @@ def test_cuts_that_make_no_sense_are_rejected(into, measured_from, message):
 @pytest.mark.parametrize("way", [("top", "reference_edge"), ("end", "bottom"), ("far_edge", "start")])
 def test_only_cuts_across_the_top_can_be_angled(way):
     with pytest.raises(ValueError, match="can't be at an angle yet"):
-        TenonSaw(kerf=0.5).cut(make_board(), Cut(*way, at=15, angle=60))
+        split(make_board(), Cut(*way, at=15, angle=60), 0.5)
 
 
 def test_an_angle_must_be_given_to_the_cut():

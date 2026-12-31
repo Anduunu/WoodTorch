@@ -166,7 +166,7 @@ tail, body = saw.cut(board, Cut(into="top", measured_from="end", at=200))
 <details>
 <summary><b>Along the board, to make it narrower</b></summary>
 
-Woodworkers call this a rip cut.
+Woodworkers call this a rip cut. This one is hard with a tenon saw, as [the saw's advice](#cut) says.
 
 ```python
 strip, wider = saw.cut(board, Cut(into="top", measured_from="reference_edge", at=40))
@@ -200,30 +200,32 @@ The sawn faces are long grain, so they glue well.
 <details>
 <summary><b>Through the thickness, to make it thinner</b></summary>
 
-Woodworkers call this resawing. The saw goes in at one end and comes out at the other.
+The saw goes in at one end and comes out at the other. A tenon saw can only do this to a short block, because its
+stiff back stops it 70 mm in. This cut, stopped partway, will be half of a half-lap.
 
 ```python
-lower, upper = saw.cut(board, Cut(into="start", measured_from="bottom", at=10))
+block, _ = saw.cut(board, at=60)
+lower, upper = saw.cut(block, Cut(into="start", measured_from="bottom", at=10))
 ```
 
-<img src="operations/thinner-before.svg" alt="A saw going into the end of a board" width="49%">
-<img src="operations/thinner-after.svg" alt="Two thinner boards" width="49%">
+<img src="operations/thinner-before.svg" alt="A saw going into the end of a short block" width="49%">
+<img src="operations/thinner-after.svg" alt="Two thinner blocks" width="49%">
 
-|  | `board` | `lower` | `upper` |
+|  | `block` | `lower` | `upper` |
 | --- | --- | --- | --- |
-| `length` | 600 | 600 | 600 |
+| `length` | 60 | 60 | 60 |
 | `width` | 90 | 90 | 90 |
 | `thickness` | 20 | 10 | 9.5 |
 | `start_angle` | 90 | 90 | 90 |
 | `end_angle` | 90 | 90 | 90 |
 | `wood` | pine | pine | pine |
-| `made_by` | None | `"saw_cut"` of `board`, output 0 | `"saw_cut"` of `board`, output 1 |
-| *worked out:* `far_length` | 600 | 600 | 600 |
+| `made_by` | `"saw_cut"` of `board`, output 0 | `"saw_cut"` of `block`, output 0 | `"saw_cut"` of `block`, output 1 |
+| *worked out:* `far_length` | 60 | 60 | 60 |
 
 | `Operation` | Value |
 | --- | --- |
 | `kind` | `"saw_cut"` |
-| `inputs` | (`board`,) |
+| `inputs` | (`block`,) |
 | `faces`: into, measured_from | `('start', 'bottom')` |
 | `params`: at, angle, kerf | `(10, 90, 0.5)` |
 
@@ -265,14 +267,40 @@ edge, and for `beyond` that is the sawn one.
 </details>
 
 <details>
+<summary><b>Which cuts suit the saw</b></summary>
+
+Where a cut goes doesn't depend on the saw, but how practical it is does. Ask the saw:
+
+```python
+across = saw.advice(board, Cut(into="top", measured_from="start", at=350))
+along = saw.advice(board, Cut(into="top", measured_from="reference_edge", at=40))
+through = saw.advice(board, Cut(into="start", measured_from="bottom", at=10))
+```
+
+|  | `worst` | `reason` | `fix` |
+| --- | --- | --- | --- |
+| `across` | GOOD | A tenon saw suits this cut. | None needed |
+| `along` | HARD | This cut goes 600 mm along the grain, which is slow and hard to keep straight with a tenon saw. | Use a rip saw, or buy wood that is already the right size. |
+| `through` | IMPOSSIBLE | This cut is 600 mm deep, but a tenon saw can only go 70 mm deep, because the stiff back above its blade won't fit into the cut. | Go in through a side where the wood is thinner, use thinner wood, or use a saw without a stiff back, such as a rip saw along the grain or a panel saw across it. |
+
+A tenon saw works this out from two of its sizes, which you can set:
+
+| `TenonSaw` | Value | Past it |
+| --- | --- | --- |
+| `max_depth`: blade below the stiff back | 70 | The cut is refused, because the back won't fit into it |
+| `max_along_grain`: half of `blade_length`, unless you set it | 150 | The cut is made, but the advice is that it's hard. This is a rule of thumb |
+
+Depth is straight in from the face that the saw enters. Cuts across the grain have no greatest distance.
+
+</details>
+
+<details>
 <summary><b>What cuts can't do yet</b></summary>
 
 - Stop part of the way through.
 - Tilt the blade, for a sloping edge.
 - Go in a `Project`, unless they are across the board and measured from its start. There are no instructions for the
   others yet, so a project refuses them.
-
-WoodTorch doesn't say how hard a cut is by hand. Long cuts along a board, and thinner ones, are slow with a tenon saw.
 
 </details>
 

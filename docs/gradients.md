@@ -10,7 +10,7 @@ See [operations.md](operations.md) for what each operation does.
 
 | Operation | Has gradients | Has none |
 | --- | --- | --- |
-| [Cut](#cut) | Every size, angle and volume of both pieces | |
+| [Cut](#cut) | Every size, angle and volume of both pieces | `advice.rating`: it only jumps between ratings |
 | [Place](#place) | Corners and faces | `contacts`: faces either touch or they don't |
 | [Glue](#glue-and-screw) | | `advice.rating`: it only jumps between ratings |
 | [Screw](#glue-and-screw) | `params`, which are the numbers you gave | `advice.rating` |
@@ -85,14 +85,14 @@ the whole cut. Raising `angle` moves only the far corner, because the near one s
 | `wider.width` |  | 1 |  | -1 | -1 |
 | `wider.volume` | 990 | 12000 | 29700 | -12000 | -12000 |
 
-**Through the thickness,** 10 from the bottom
+**Through the thickness,** 10 from the bottom of a block 60 long
 
 | Result | `board.length` | `board.width` | `board.thickness` | `at` | `kerf` |
 | --- | --- | --- | --- | --- | --- |
 | `lower.thickness` |  |  |  | 1 |  |
-| `lower.volume` | 900 | 6000 |  | 54000 |  |
+| `lower.volume` | 900 | 600 |  | 5400 |  |
 | `upper.thickness` |  |  | 1 | -1 | -1 |
-| `upper.volume` | 855 | 5700 | 54000 | -54000 | -54000 |
+| `upper.volume` | 855 | 570 | 5400 | -5400 | -5400 |
 
 Neither of these changes `length` here, because the ends are square. If an end slopes, a cut along the board
 also changes the length of one of its pieces.

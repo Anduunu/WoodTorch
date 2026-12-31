@@ -41,6 +41,8 @@ needs.
   saw's kerf (the width of the cut).
 - **Cut:** where a cut goes in the wood: the face the saw goes into, the face it is measured from, and how
   far. It never says how the wood is held, because the instructions choose that.
+- **Saw:** each kind of saw is its own class, and says in `advice` which cuts it suits: good, hard or impossible.
+  It refuses only the impossible, using sizes that can be measured. `split` does the geometry for them all.
 - **Connection:** joins boards. Start with screws and wood glue only. Suitability
   depends on the grain of the surfaces being joined: glue is strong between
   long-grain surfaces and weak on end grain. Everything glued must be clamped until a screw
