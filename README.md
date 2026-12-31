@@ -75,6 +75,9 @@ toolbox = Toolbox(clamp=Clamp(count=1), other_clamps=(QuickClamp(opens=300, coun
 
 This advice comes from workshop rules of thumb, not strength calculations.
 
+[docs/operations.md](https://github.com/Anduunu/WoodTorch/blob/main/docs/operations.md) shows what each
+operation does, with pictures and the data it stores.
+
 For everything WoodTorch can do so far, see
 [examples/shelves.py](https://github.com/Anduunu/WoodTorch/blob/main/examples/shelves.py). It designs a
 set of shelves and writes a printable booklet to `output/shelves.html`, with a

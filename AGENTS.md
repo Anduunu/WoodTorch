@@ -247,6 +247,13 @@ Keep the tests quick, because they must run on slow computers. Drawing is the sl
 - Setup and the test command are in [README.md](README.md). Dependencies are
   declared in `pyproject.toml`.
 - Ask before adding a runtime dependency.
+- [docs/operations.md](docs/operations.md) shows each primitive operation: its code, pictures and the data
+  before and after. It is made by `scripts/make_operations_sheet.py`, so change that and run it, never the sheet.
+  - **Add to it** whenever there is a new operation, or a new situation for an existing one, such as another
+    kind of cut, joint or board shape. Give each its code, pictures, data and limits.
+  - **Review it** whenever you change `board`, `operation.py`, `placement`, `connections` or a tool that works
+    on wood, such as `tools/tenon_saw.py`. Read the words and look at the pictures, including what it says
+    can't be done yet. The test only notices when the numbers or words differ from what the script gives.
 - Record design decisions in [docs/decisions.md](docs/decisions.md): what, why and
   what was left out. Keep each to a few lines.
 - Mark planned features as planned in the docs.

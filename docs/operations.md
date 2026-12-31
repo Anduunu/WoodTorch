@@ -1,0 +1,170 @@
+# Primitive operations
+
+<!-- Made by scripts/make_operations_sheet.py. Change that, not this. -->
+
+Everything that WoodTorch can do to wood today, with the data before and after. All sizes are in
+millimetres and angles in degrees. Every number is a PyTorch tensor, shown here as a plain number.
+
+| Operation | Takes | Gives | Changes the wood? |
+| --- | --- | --- | --- |
+| [Cut](#cut) | 1 `Board` | 2 new `Board`s | Yes |
+| [Glue](#glue) | 2 `PlacedBoard`s and a face of each | 1 `Joint` | No |
+| [Screw](#screw) | 2 `PlacedBoard`s, a face of each and a point | 1 `Joint` | No |
+
+Operations never change what they are given.
+
+## The board
+
+Every operation starts from a `Board`. Its shape is five numbers: `length`, `width`, `thickness`,
+`start_angle` and `end_angle`. The corners and the six faces are worked out from them.
+
+<img src="operations/board.svg" alt="A board with its six faces named" width="49%">
+
+`length` is measured along the reference edge. An angle of 90 is square. Less than 90 leans
+towards the end as it crosses the board, and more than 90 leans back towards the start.
+
+## Cut
+
+Saw straight through a board, from one long edge to the other.
+
+```python
+from woodtorch import Board, TenonSaw
+
+board = Board(length=600, width=90, thickness=20, wood="pine")
+saw = TenonSaw(kerf=0.5)
+
+piece, offcut = saw.cut(board, at=350)
+```
+
+<img src="operations/cut-before.svg" alt="A saw cutting a board" width="49%">
+<img src="operations/cut-after.svg" alt="The piece and the offcut" width="49%">
+
+**The boards, before and after**
+
+|  | `board` | `piece` | `offcut` |
+| --- | --- | --- | --- |
+| `length` | 600 | 350 | 249.5 |
+| `width` | 90 | 90 | 90 |
+| `thickness` | 20 | 20 | 20 |
+| `start_angle` | 90 | 90 | 90 |
+| `end_angle` | 90 | 90 | 90 |
+| `wood` | pine | pine | pine |
+| `made_by` | None | `"saw_cut"` of `board`, output 0 | `"saw_cut"` of `board`, output 1 |
+| *worked out:* `far_length` | 600 | 350 | 249.5 |
+
+**The record of the cut**, which both new boards share as `made_by`
+
+| `Operation` | Value |
+| --- | --- |
+| `kind` | `"saw_cut"` |
+| `inputs` | (`board`,) |
+| `params`: at, angle, kerf | `(350, 90, 0.5)` |
+
+The piece is exactly the length asked for. The kerf, which is the wood turned to sawdust, comes out of
+the offcut.
+
+### Cut at an angle
+
+```python
+sloping, rest = saw.cut(board, at=350, angle=120)
+```
+
+<img src="operations/angled-before.svg" alt="A saw cutting a board at an angle" width="49%">
+<img src="operations/angled-after.svg" alt="The two sloping pieces" width="49%">
+
+|  | `board` | `sloping` | `rest` |
+| --- | --- | --- | --- |
+| `length` | 600 | 350 | 249.423 |
+| `width` | 90 | 90 | 90 |
+| `thickness` | 20 | 20 | 20 |
+| `start_angle` | 90 | 90 | 120 |
+| `end_angle` | 90 | 120 | 90 |
+| `wood` | pine | pine | pine |
+| `made_by` | None | `"saw_cut"` of `board`, output 0 | `"saw_cut"` of `board`, output 1 |
+| *worked out:* `far_length` | 600 | 298.038 | 301.384 |
+
+The record is the same kind, with `params` of `(350, 120, 0.5)`. An angled saw takes more than its
+kerf from the edge: `kerf / sin(angle)`, which is 0.577 here.
+
+**Can't do yet:** stop part of the way through, tilt the blade, or cut along the length.
+
+## Placing boards
+
+Joining needs to know where boards are, so each is first given a place in 3D. This isn't work on the
+wood. It makes the `rail` and `leg` used below.
+
+```python
+from woodtorch import Board, PlacedBoard, contacts, rotation
+
+rail = PlacedBoard(Board(length=300, width=40, thickness=40, wood="pine"))
+leg = PlacedBoard(
+    Board(length=300, width=40, thickness=20, wood="pine"),
+    position=(40, 0, 40),
+    rotation=rotation("z", 90),
+)
+touching = contacts(leg, rail)
+```
+
+<img src="operations/placed.svg" alt="A leg resting across the end of a rail" width="49%">
+
+| `PlacedBoard` | `rail` | `leg` |
+| --- | --- | --- |
+| `board` | 300 x 40 x 40 mm | 300 x 40 x 20 mm |
+| `position` | (0, 0, 0) | (40, 0, 40) |
+| `rotation` | `[1, 0, 0]`<br>`[0, 1, 0]`<br>`[0, 0, 1]` | `[0, -1, 0]`<br>`[1, 0, 0]`<br>`[0, 0, 1]` |
+
+`contacts` finds the faces that touch, here `('bottom', 'top')`: the leg's first, then the rail's. Faces are
+named on the board itself, so they keep their names when it is turned.
+
+## Glue
+
+Glue two touching faces together.
+
+```python
+from woodtorch import Glue
+
+glued = Glue().join(leg, "bottom", rail, "top")
+```
+
+<img src="operations/glue-before.svg" alt="Glue spread where the boards will touch" width="49%">
+<img src="operations/glue-after.svg" alt="The leg pressed onto the rail" width="49%">
+
+| `Joint` | Value |
+| --- | --- |
+| `kind` | `"glue"` |
+| `parts` | (`leg`, `rail`) |
+| `faces` | `('bottom', 'top')` |
+| `params`: none | `()` |
+| `advice.rating` | GOOD |
+| `advice.reason` | Both faces are long grain, which wood glue holds well. |
+
+**Doesn't record:** how much glue, or the clamps. A `Project` chooses the clamps and refuses glue where
+none can reach.
+
+## Screw
+
+Drive a screw through the first board and into the second, square to the faces.
+
+```python
+from woodtorch import Screw
+
+screwed = Screw(length=50, diameter=4).join(leg, "bottom", rail, "top", at=(20, 20, 40))
+```
+
+<img src="operations/screw-before.svg" alt="A screw above the leg and rail" width="49%">
+<img src="operations/screw-after.svg" alt="The joint cut open to show the screw inside" width="49%">
+
+| `Joint` | Value |
+| --- | --- |
+| `kind` | `"screw"` |
+| `parts` | (`leg`, `rail`) |
+| `faces` | `('bottom', 'top')` |
+| `params`: x, y, z, length, diameter | `(20, 20, 40, 50, 4)` |
+| `advice.rating` | GOOD |
+| `advice.reason` | The screw has a solid grip in long grain. Drill a pilot hole first. |
+
+The point is where the screw crosses from one board into the other, not where its head is. The second
+picture is cut open there: 20 mm of the screw is in the leg, and the other 30 mm holds the rail.
+
+**Doesn't record:** the hole. Both boards keep their original shape, and the pilot hole is only in the
+instructions.
