@@ -15,10 +15,10 @@ from pathlib import Path
 import torch
 
 import woodtorch
-from woodtorch import Board, PlacedBoard
+from woodtorch import Board, PlacedBoard, Project
 from woodtorch.clamping import shared_area
 from woodtorch.connections import Joint
-from woodtorch.guides import GLUE, axes, lean, tool_item, wood
+from woodtorch.guides import GLUE, Action, axes, lean, make_cards, tool_item, wood
 from woodtorch.guides.drawing._tip import _tip
 from woodtorch.guides.drawing._wavy_line import _wavy_line
 from woodtorch.mesh import join, screw_mesh, strip, vector
@@ -68,6 +68,30 @@ from woodtorch import Screw
 screwed = Screw(length=50, diameter=4).join(leg, "bottom", rail, "top", at=(20, 20, 40))
 """
 
+HELPING = """
+from woodtorch import Project, TenonSaw
+
+project = Project("Corner")
+saw = TenonSaw(kerf=0.5)
+leg_wood = project.add_stock("leg wood", Board(length=700, width=40, thickness=20, wood="pine"))
+rail_wood = project.add_stock("rail wood", Board(length=700, width=40, thickness=40, wood="pine"))
+leg_piece, _ = project.cut(saw, leg_wood, at=300, name="leg")
+rail_piece, _ = project.cut(saw, rail_wood, at=300, name="rail")
+
+project.place("rail", rail_piece, (0, 0, 0))
+project.place("leg", leg_piece, (40, 0, 40), rotation("z", 90))
+project.join("leg", "rail", glue=Glue(), screw=Screw(length=50, diameter=4), at=[(20, 20, 40)])
+"""
+
+# The steps in the instructions that help with an operation, and what each is worked out from.
+HELPERS = {
+    "Measure": "The cut's `at`, which is the piece's `length`. A sloping cut also gets a mark at `far_length` on the far edge.",
+    "Draw": "The cut's `angle`. A square line uses a try square, and a sloping one joins the two marks with a ruler.",
+    "Mark": "The screw's `x`, `y` and `z`, measured from the nearest end and edge of the top board.",
+    "Clamp": "The two faces that touch, and the clamps in the toolbox. The clamps chosen are kept in the step's `clamps`.",
+    "Drill": "The screw's `length`, and the same place as its mark.",
+}
+
 
 @dataclass(frozen=True, eq=False)
 class Words:
@@ -93,9 +117,15 @@ class Words:
 def run_snippets() -> dict:
     """Everything that the snippets make, by name."""
     made: dict = {}
-    for snippet in (CUT, ANGLED, PLACE, GLUING, SCREWING):
+    for snippet in (CUT, ANGLED, PLACE, GLUING, SCREWING, HELPING):
         exec(snippet, made)
     return made
+
+
+def helping_actions(project: Project) -> dict[str, Action]:
+    """The first of each helping step in the real instructions, by name."""
+    actions = [action for _, card in make_cards(project) for action in card.actions]
+    return {name: next(action for action in actions if action.name == name) for name in HELPERS}
 
 
 # Data as words
@@ -158,6 +188,12 @@ def write_sheet(made: dict) -> str:
         ["`position`", *(show(made[n].position) for n in ("rail", "leg"))],
         ["`rotation`", *(show(made[n].rotation) for n in ("rail", "leg"))],
     ])
+    helping = helping_actions(made["project"])
+    steps = "\n\n".join(
+        f"### {name}\n\n{pictures((f'helper-{name.lower()}', action.caption.split('. ')[0]))}\n\n"
+        f"> {action.caption}\n\n**Worked out from:** {HELPERS[name]}"
+        for name, action in helping.items()
+    )
     return f"""# Primitive operations
 
 <!-- Made by scripts/make_operations_sheet.py. Change that, not this. -->
@@ -172,6 +208,9 @@ millimetres and angles in degrees. Every number is a PyTorch tensor, shown here 
 | [Screw](#screw) | 2 `PlacedBoard`s, a face of each and a point | 1 `Joint` | No |
 
 Operations never change what they are given.
+
+[Pencil marks and other helping steps](#pencil-marks-and-other-helping-steps), such as clamping and
+drilling, aren't operations. They are worked out from these three.
 
 ## The board
 
@@ -260,6 +299,18 @@ picture is cut open there: {show(made["leg"].board.thickness)} mm of the screw i
 
 **Doesn't record:** the hole. Both boards keep their original shape, and the pilot hole is only in the
 instructions.
+
+## Pencil marks and other helping steps
+
+A woodworker also has to mark, clamp and drill. WoodTorch adds these steps when it writes the instructions,
+so there is nothing for you to call and they don't change a board. This project makes the same corner as above:
+
+{code(HELPING)}
+
+These are its real pictures and words. **A** is the leg and **B** is the rail. Marks are drawn in red because
+red means "do this now", but yours will be in pencil.
+
+{steps}
 """
 
 
@@ -293,6 +344,7 @@ def cut_scenes(made: dict, name: str, piece: str, offcut: str) -> dict[str, Scen
 
 
 def scenes(made: dict) -> dict[str, Scene]:
+    helping = {f"helper-{name.lower()}": action.scene for name, action in helping_actions(made["project"]).items()}
     board, rail, leg = PlacedBoard(made["board"]), made["rail"], made["leg"]
     faces = {name: face.corners.mean(0) for name, face in board.faces.items()}
     # Each name is beside the board. Lines to hidden faces stop at the nearest edge that shows.
@@ -347,6 +399,7 @@ def scenes(made: dict) -> dict[str, Scene]:
             Measure(vector(0, y, z), vector(0, y, head), vector(-1, 0, 0), show(leg.board.thickness), 26),
             Measure(vector(0, y, head - length), vector(0, y, z), vector(-1, 0, 0), show(vector(length)[0] - leg.board.thickness), 26),
         ], [*(vector(a, y, c) for a in (-25, 110) for c in (0, 60))]),
+        **helping,
     }
 
 

@@ -13,6 +13,9 @@ millimetres and angles in degrees. Every number is a PyTorch tensor, shown here 
 
 Operations never change what they are given.
 
+[Pencil marks and other helping steps](#pencil-marks-and-other-helping-steps), such as clamping and
+drilling, aren't operations. They are worked out from these three.
+
 ## The board
 
 Every operation starts from a `Board`. Its shape is five numbers: `length`, `width`, `thickness`,
@@ -168,3 +171,66 @@ picture is cut open there: 20 mm of the screw is in the leg, and the other 30 mm
 
 **Doesn't record:** the hole. Both boards keep their original shape, and the pilot hole is only in the
 instructions.
+
+## Pencil marks and other helping steps
+
+A woodworker also has to mark, clamp and drill. WoodTorch adds these steps when it writes the instructions,
+so there is nothing for you to call and they don't change a board. This project makes the same corner as above:
+
+```python
+from woodtorch import Project, TenonSaw
+
+project = Project("Corner")
+saw = TenonSaw(kerf=0.5)
+leg_wood = project.add_stock("leg wood", Board(length=700, width=40, thickness=20, wood="pine"))
+rail_wood = project.add_stock("rail wood", Board(length=700, width=40, thickness=40, wood="pine"))
+leg_piece, _ = project.cut(saw, leg_wood, at=300, name="leg")
+rail_piece, _ = project.cut(saw, rail_wood, at=300, name="rail")
+
+project.place("rail", rail_piece, (0, 0, 0))
+project.place("leg", leg_piece, (40, 0, 40), rotation("z", 90))
+project.join("leg", "rail", glue=Glue(), screw=Screw(length=50, diameter=4), at=[(20, 20, 40)])
+```
+
+These are its real pictures and words. **A** is the leg and **B** is the rail. Marks are drawn in red because
+red means "do this now", but yours will be in pencil.
+
+### Measure
+
+<img src="operations/helper-measure.svg" alt="Hook the tape on the end" width="49%">
+
+> Hook the tape on the end. Mark 300 mm.
+
+**Worked out from:** The cut's `at`, which is the piece's `length`. A sloping cut also gets a mark at `far_length` on the far edge.
+
+### Draw
+
+<img src="operations/helper-draw.svg" alt="Hold the square tight against the edge" width="49%">
+
+> Hold the square tight against the edge. Draw a line across.
+
+**Worked out from:** The cut's `angle`. A square line uses a try square, and a sloping one joins the two marks with a ruler.
+
+### Mark
+
+<img src="operations/helper-mark.svg" alt="On A, mark 20 mm from the front end and 20 mm from the right edge." width="49%">
+
+> On A, mark 20 mm from the front end and 20 mm from the right edge.
+
+**Worked out from:** The screw's `x`, `y` and `z`, measured from the nearest end and edge of the top board.
+
+### Clamp
+
+<img src="operations/helper-clamp.svg" alt="Clamp the joint, so that nothing can slide" width="49%">
+
+> Clamp the joint, so that nothing can slide. Wipe off any extra glue. There's no room to drill beside it, so leave it until the glue sets, for as long as the bottle says. Then take it off.
+
+**Worked out from:** The two faces that touch, and the clamps in the toolbox. The clamps chosen are kept in the step's `clamps`.
+
+### Drill
+
+<img src="operations/helper-drill.svg" alt="Drill a thin pilot hole 50 mm deep at the mark" width="49%">
+
+> Drill a thin pilot hole 50 mm deep at the mark. Tape on the bit shows when to stop.
+
+**Worked out from:** The screw's `length`, and the same place as its mark.
