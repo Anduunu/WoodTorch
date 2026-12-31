@@ -23,7 +23,7 @@ from woodtorch.project.steps.join_step import JoinStep
 from woodtorch.project.steps.mirror import Mirror
 from woodtorch.project.steps.repeat import Repeat
 from woodtorch.project.steps.source import Source
-from woodtorch.tools import CLAMPS, Clamp, Saw, Toolbox
+from woodtorch.tools import CLAMPS, Clamp, Saw, Toolbox, rank_saws
 
 
 class Project:
@@ -81,7 +81,7 @@ class Project:
 
     def cut(
         self,
-        saw: Saw,
+        saw: Saw | Sequence[Saw],
         board: Board | Sequence[Board],
         at: Number,
         angle: Number = 90.0,
@@ -94,6 +94,8 @@ class Project:
         Give a list of boards to cut pieces from each in turn, starting the next when one
         is too short. What is left of them all is then returned as a list, in the same
         order. Use ``name=None`` to trim off waste, which is done to every board in a list.
+
+        Give a list of saws to use the easiest one for this cut, as ``rank_saws`` says.
 
         For a hand saw, the wood must be held in two places for every cut, so the last of a board
         can be too short to use.
@@ -118,10 +120,17 @@ class Project:
                     torch.isclose(getattr(one, size), getattr(boards[0], size)),
                     f"Pieces cut together must come from boards of the same {size}",
                 )
+        cut = Cut("top", "start", at, angle)
+        if not isinstance(saw, Saw):
+            saws = list(saw)
+            if not saws:
+                raise ValueError("Give at least one saw to cut with")
+            # If none can make the cut, the first says why.
+            saw = next((one for one, _ in rank_saws(saws, boards[0], cut)), saws[0])
         pieces: list[Board] = []
         sources: list[Source] = []
         left = list(boards)
-        cut, ways, held, too_short = Cut("top", "start", at, angle), ways_to_hold(self.toolbox), [], False
+        ways, held, too_short = ways_to_hold(self.toolbox), [], False
         wanted = times * len(boards) if name is None else times
         for index, one in enumerate(boards):
             before = len(pieces)

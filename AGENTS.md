@@ -45,6 +45,8 @@ needs.
   far. It never says how the wood is held, because the instructions choose that.
 - **Saw:** each kind of saw is its own class, and says in `advice` which cuts it suits: good, hard or impossible.
   It refuses only the impossible, using sizes that can be measured. `Saw`, in `tools/saws`, does the rest for them all.
+  When several can make a cut, `rank_saws` puts them in order: first by that advice, then by `convenience`, which scores
+  each direction of cut from 1 to 3. Every new saw needs both. A project given several saws uses the easiest.
 - **Band saw:** always has a fence and every cut uses it, so cuts are parallel to an end, edge or face of the board
   and within the fence's reach.
 - **Holding:** wood must be held in two places for every cut with a hand saw, on the same side of the line and clear of

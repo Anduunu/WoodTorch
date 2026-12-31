@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from torch import Tensor
@@ -18,9 +19,14 @@ class Saw(Tool):
 
     ``by_hand`` says whether the saw moves and the wood is held still. With a machine, the
     wood moves instead.
+
+    ``convenience`` scores each ``Cut.direction``: 3 for what the saw is made for, 2 for what it does
+    well, and 1 for what another saw would do more easily. ``rank_saws`` uses it to choose between
+    saws that all suit a cut. The scores are rules of thumb.
     """
 
     by_hand: bool = True
+    convenience: Mapping[str, int] = {"across": 1, "along": 1, "through": 1}
 
     def __init__(self, kerf: Number, *, cad: str | Path | None = None, label: str = "", **sizes: float) -> None:
         super().__init__(cad=cad, label=label, **sizes)
@@ -37,9 +43,6 @@ class Saw(Tool):
 
         This is only about the saw. ``holding`` says whether the wood can be held for it.
         """
-        # TODO: Rank how convenient each cut is, so that someone with several saws is told to use the easiest.
-        # GOOD, HARD and IMPOSSIBLE can't choose between two saws that both suit a cut. For example, a mitre saw is
-        # easier for cutting a board to length, and a bandsaw for cutting along it. Then let a project have several saws.
         raise NotImplementedError(f"{type(self).__name__} must say which cuts it suits")
 
     def cut(self, board: Board, at: Number | Cut, angle: Number = 90.0) -> tuple[Board, Board]:

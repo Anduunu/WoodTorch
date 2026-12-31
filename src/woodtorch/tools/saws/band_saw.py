@@ -35,6 +35,7 @@ class BandSaw(Saw):
     cad = MODELS / "band_saw.step"
     kept = "floor"
     by_hand = False
+    convenience = {"across": 1, "along": 3, "through": 3}  # Long boards are awkward to slide sideways.
     fence_reach = 300.0
     max_thickness = 150.0
     sizes = {"fence_reach": "Furthest the fence goes from the blade", "max_thickness": "Thickest wood it can cut"}
@@ -42,15 +43,13 @@ class BandSaw(Saw):
     def advice(self, board: Board, at: Number | Cut, angle: Number = 90.0) -> Advice:
         cut = self._as_cut(at, angle)
         sides = split(board, cut, self._kerf_input)
-        across = cut.measured_from in ("start", "end")
-        if across:
+        if cut.direction == "across":
             # A sloping cut needs an end that slopes the same way. The fence is set square to the blade.
             slope = sides[0].made_by.params[1]
             parallel = [(side.end_angle - side.start_angle).abs() < _PARALLEL for side in sides]
             away = [side.length * torch.sin(torch.deg2rad(slope)) for side in sides]
         else:
-            size = "width" if cut.measured_from in ("reference_edge", "far_edge") else "thickness"
-            away = [getattr(side, size) for side in sides]
+            away = [side.width if cut.direction == "along" else side.thickness for side in sides]
             parallel = [torch.ones_like(distance, dtype=torch.bool) for distance in away]
         too_thick = cut_depth(board, cut) > self.max_thickness
         # Either side can go against the fence.
@@ -58,7 +57,7 @@ class BandSaw(Saw):
         too_far = ~((parallel[0] & (away[0] <= self.fence_reach)) | (parallel[1] & (away[1] <= self.fence_reach)))
         impossible = too_thick | unguided | too_far
         rating = torch.where(impossible, int(Practicality.IMPOSSIBLE), int(Practicality.GOOD))
-        side = "end" if across else "edge" if size == "width" else "face"
+        side = {"across": "end", "along": "edge", "through": "face"}[cut.direction]
         if bool(too_thick.any()):
             reason = f"This wood is too thick for the {self.name}. Only {self.max_thickness:g} mm fits under its guides."
             fix = "Use thinner wood, or a hand saw."

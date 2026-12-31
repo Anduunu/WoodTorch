@@ -25,6 +25,7 @@ class TenonSaw(Saw):
     use = "Start with a few gentle pulls towards you, then use long, light strokes."
     safety = "Keep your fingers well away from the line."
     cad = MODELS / "tenon_saw.step"
+    convenience = {"across": 2, "along": 1, "through": 1}
 
     def __init__(
         self,

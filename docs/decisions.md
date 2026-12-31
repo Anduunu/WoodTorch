@@ -3,6 +3,17 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## Saws are ranked by how convenient they are (2026-12-31)
+
+- **Decision:** each saw scores each direction of cut in `convenience`: 3 for what it is made for, 2 for what it does well
+  and 1 for what another saw would do more easily. `rank_saws` orders saws by their advice first, then by this score, then
+  by the order given. `Project.cut` takes one saw or several.
+- **Why:** two saws can both suit a cut, but one is easier. A band saw is best along a board, and a tenon saw is easier
+  across a long one, which is awkward to slide sideways. Scores on each saw mean that a new one, such as a mitre
+  saw, needs no changes elsewhere.
+- **Left out:** ranking by the size of the wood or how many pieces there are, and choosing between saws in the Studio. That
+  needs instructions for the band saw first.
+
 ## Wood is held in two places for every cut (2026-12-31)
 
 - **Decision:** `holding` finds a bench and two places to hold the wood, on the same side of the line and clear of the
@@ -13,7 +24,7 @@ left out. Newest first.
 - **What changes:** the longer side of each cut must be at least 85 mm with F-clamps, or 189 mm in the jaws. Someone with
   a table and one clamp is now asked for a second.
 - **Left out:** tools that the wood is moved through, such as the band saw, which need other checks. Instructions
-  refuse them for now. Also choosing the most convenient of several saws, and standing a board up for a cut that stops.
+  refuse them for now. Also standing a board up for a cut that stops.
 
 ## Each saw says which cuts it suits (2026-12-31)
 

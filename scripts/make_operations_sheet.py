@@ -15,7 +15,7 @@ from pathlib import Path
 import torch
 
 import woodtorch
-from woodtorch import Board, PlacedBoard, Project
+from woodtorch import Board, PlacedBoard, Project, rank_saws
 from woodtorch.clamping import shared_area
 from woodtorch.connections import Joint
 from woodtorch.cuts import Cut
@@ -64,6 +64,14 @@ through = saw.advice(board, Cut(into="start", measured_from="bottom", at=10))
 
 SLOPING_STRIPS = """
 near, beyond = saw.cut(sloping, Cut(into="top", measured_from="reference_edge", at=40))
+"""
+
+RANKING = """
+from woodtorch import BandSaw, rank_saws
+
+saws = [saw, BandSaw(kerf=1)]
+ranked = rank_saws(saws, board, Cut(into="top", measured_from="reference_edge", at=40))
+easiest, advice = ranked[0]
 """
 
 HOLDING_WOOD = """
@@ -147,7 +155,7 @@ class Words:
 def run_snippets() -> dict:
     """Everything that the snippets make, by name."""
     made: dict = {}
-    for snippet in (CUT, ANGLED, FROM_END, LENGTHWAYS, SLOPING_STRIPS, ADVICE, HOLDING_WOOD, PLACE, GLUING, SCREWING, HELPING):
+    for snippet in (CUT, ANGLED, FROM_END, LENGTHWAYS, SLOPING_STRIPS, ADVICE, RANKING, HOLDING_WOOD, PLACE, GLUING, SCREWING, HELPING):
         exec(snippet, made)
     return made
 
@@ -357,6 +365,31 @@ A tenon saw works this out from two of its sizes, which you can set:
 Depth is straight in from the face that the saw enters. Cuts across the grain have no greatest distance.
 """)
 
+    rank_rows = []
+    for title, cut in (
+        ("Across, 200 from the start", Cut("top", "start", 200)), ("Along, 40 from the reference edge", Cut("top", "reference_edge", 40)),
+        ("Through, to make it 10 thick", Cut("far_edge", "bottom", 10)),
+    ):
+        order = [f"{one.name} ({advice.worst.name}, {one.convenience[cut.direction]})" for one, advice in rank_saws(made["saws"], made["board"], cut)]
+        rank_rows.append([title, *order, *["No other can"] * (2 - len(order))])
+    ranking = fold("Which saw is easiest", f"""
+When several saws can make a cut, `rank_saws` puts them in order. This is the cut along the board:
+
+{code(RANKING)}
+
+{table(["Cut in the 600 x 90 x 20 board", "First", "Second"], rank_rows)}
+
+A saw that suits the cut comes before one that finds it hard. After that, each saw's `convenience` decides:
+
+{table(["`convenience`", *(f"`{type(one).__name__}`" for one in made["saws"])], [
+    [f"`{way}`", *(str(one.convenience[way]) for one in made["saws"])] for way in ("across", "along", "through")
+])}
+
+3 is what the saw is made for, 2 is what it does well, and 1 is what another saw would do more easily. These are rules
+of thumb. A `Project` can be given a list of saws, and uses the first one for each cut. Instructions can't explain a
+band saw yet.
+""")
+
     held_rows = []
     for title, name in (
         ("Across the board", "piece"), ("At an angle", "sloping"), ("From the other end", "tail"),
@@ -382,7 +415,8 @@ A `Project` refuses a cut that nothing can hold the wood for. If other tools cou
 
     limits = fold("What cuts can't do yet", f"""
 - Stop part of the way through, as a half-lap needs.
-- Make a board thinner. {nowhere_to_hold(Cut("start", "bottom", 10))}.
+- Make a board thinner with a hand saw. {nowhere_to_hold(Cut("start", "bottom", 10))}. A band saw can do it, but
+  has no instructions yet.
 - Tilt the blade, for a sloping edge.
 - Go in a `Project`, unless they are across the board and measured from its start. There are no instructions for the
   others yet, so a project refuses them.
@@ -477,6 +511,8 @@ Saw straight through a board, across it or along it. Every cut here is shown on 
 {strips}
 
 {suits}
+
+{ranking}
 
 {held}
 

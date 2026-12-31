@@ -261,6 +261,39 @@ Depth is straight in from the face that the saw enters. Cuts across the grain ha
 </details>
 
 <details>
+<summary><b>Which saw is easiest</b></summary>
+
+When several saws can make a cut, `rank_saws` puts them in order. This is the cut along the board:
+
+```python
+from woodtorch import BandSaw, rank_saws
+
+saws = [saw, BandSaw(kerf=1)]
+ranked = rank_saws(saws, board, Cut(into="top", measured_from="reference_edge", at=40))
+easiest, advice = ranked[0]
+```
+
+| Cut in the 600 x 90 x 20 board | First | Second |
+| --- | --- | --- |
+| Across, 200 from the start | tenon saw (GOOD, 2) | band saw (GOOD, 1) |
+| Along, 40 from the reference edge | band saw (GOOD, 3) | tenon saw (HARD, 1) |
+| Through, to make it 10 thick | band saw (GOOD, 3) | No other can |
+
+A saw that suits the cut comes before one that finds it hard. After that, each saw's `convenience` decides:
+
+| `convenience` | `TenonSaw` | `BandSaw` |
+| --- | --- | --- |
+| `across` | 2 | 1 |
+| `along` | 1 | 3 |
+| `through` | 1 | 3 |
+
+3 is what the saw is made for, 2 is what it does well, and 1 is what another saw would do more easily. These are rules
+of thumb. A `Project` can be given a list of saws, and uses the first one for each cut. Instructions can't explain a
+band saw yet.
+
+</details>
+
+<details>
 <summary><b>How the wood is held</b></summary>
 
 The wood must be held in two places, or it can turn. Both must be on the same side of the line and clear of the saw.
@@ -294,7 +327,8 @@ A `Project` refuses a cut that nothing can hold the wood for. If other tools cou
 <summary><b>What cuts can't do yet</b></summary>
 
 - Stop part of the way through, as a half-lap needs.
-- Make a board thinner. This cut goes right through from the start, which leaves nothing below it to hold the wood by. Buy wood that is already the right size.
+- Make a board thinner with a hand saw. This cut goes right through from the start, which leaves nothing below it to hold the wood by. Buy wood that is already the right size. A band saw can do it, but
+  has no instructions yet.
 - Tilt the blade, for a sloping edge.
 - Go in a `Project`, unless they are across the board and measured from its start. There are no instructions for the
   others yet, so a project refuses them.

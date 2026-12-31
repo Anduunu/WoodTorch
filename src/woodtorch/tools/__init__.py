@@ -16,6 +16,7 @@ from woodtorch.tools.models import MODELS
 from woodtorch.tools.pencil import Pencil
 from woodtorch.tools.ruler import Ruler
 from woodtorch.tools.saws.band_saw import BandSaw
+from woodtorch.tools.saws.rank_saws import rank_saws
 from woodtorch.tools.saws.saw import Saw
 from woodtorch.tools.saws.tenon_saw import TenonSaw
 from woodtorch.tools.screwdriver import Screwdriver
@@ -47,4 +48,5 @@ __all__ = [
     "Toolbox",
     "TrySquare",
     "Workbench",
+    "rank_saws",
 ]

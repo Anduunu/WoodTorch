@@ -28,7 +28,7 @@ class _Line(NamedTuple):
 
 def _lines(board: Board, cut: Cut) -> list[_Line]:
     """The line for each design in a batch."""
-    along = cut.measured_from in ("reference_edge", "far_edge")
+    along = cut.direction == "along"
     at, angle = (torch.as_tensor(value, dtype=board.length.dtype, device=board.length.device) for value in (cut.at, cut.angle))
     whole = {"end": board.length, "far_edge": board.width}.get(cut.measured_from)
     near = at if whole is None else whole - at

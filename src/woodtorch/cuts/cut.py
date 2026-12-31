@@ -41,5 +41,12 @@ class Cut:
             )
 
     @property
+    def direction(self) -> str:
+        """"across" the board, "along" it, or "through" its thickness, which makes it thinner."""
+        if self.measured_from in ("start", "end"):
+            return "across"
+        return "along" if self.measured_from in ("reference_edge", "far_edge") else "through"
+
+    @property
     def can_be_angled(self) -> bool:
-        return self.into in ("top", "bottom") and self.measured_from in ("start", "end")
+        return self.into in ("top", "bottom") and self.direction == "across"
