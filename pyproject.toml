@@ -10,7 +10,10 @@ readme = "README.md"
 requires-python = ">=3.13"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = ["torch"]
+dependencies = ["torch", "numpy"]
+
+[project.urls]
+Repository = "https://github.com/Anduunu/WoodTorch"
 
 [project.optional-dependencies]
 cad = ["build123d"]

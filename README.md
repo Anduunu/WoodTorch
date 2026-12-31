@@ -12,6 +12,16 @@ English and give instructions you can follow at the bench.
 > first version of the Studio lets you do this without writing code.
 > CAD export of finished designs is planned.
 
+## Install
+
+WoodTorch needs Python 3.13 or newer:
+
+```
+python -m pip install woodtorch
+```
+
+This includes the Studio. PyTorch comes with it, so the download is large.
+
 ## The idea
 
 You start with a board and work it with tools, much as you would at the bench.
@@ -66,10 +76,11 @@ toolbox = Toolbox(clamp=Clamp(count=1), other_clamps=(QuickClamp(opens=300, coun
 This advice comes from workshop rules of thumb, not strength calculations.
 
 For everything WoodTorch can do so far, see
-[examples/shelves.py](examples/shelves.py). It designs a
+[examples/shelves.py](https://github.com/Anduunu/WoodTorch/blob/main/examples/shelves.py). It designs a
 set of shelves and writes a printable booklet to `output/shelves.html`, with a
 picture for every small action. Pieces are cut only when they are needed, but matching
-pieces are all cut at once. It takes under a minute:
+pieces are all cut at once. The examples aren't in the installed package, so run them from a copy
+of the repo. It takes under a minute:
 
 ```
 python examples/shelves.py
@@ -84,7 +95,7 @@ with project.repeated(5, by=(0, 0, 340)):  # Each is 340 mm above the last.
     project.join("shelf 1", ["left batten 1", "right batten 1"], glue=glue)
 ```
 
-See [examples/tall_shelves.py](examples/tall_shelves.py) for the rest of it.
+See [examples/tall_shelves.py](https://github.com/Anduunu/WoodTorch/blob/main/examples/tall_shelves.py) for the rest of it.
 
 ## The Studio
 
@@ -117,8 +128,9 @@ python -m woodtorch_studio
 The page opens straight away and shows what is loading. Loading PyTorch can take up to a
 minute after your computer starts.
 
-Your work is saved in a `WoodTorch` folder in your home folder. Your workshop is saved in a
-`workshop` folder in this repo, which Git ignores. Both are there when you next start.
+Your work and your workshop are saved in a `WoodTorch` folder in your home folder, and are
+there when you next start. If you run the Studio from a copy of the repo, your workshop is
+saved in its `workshop` folder instead, which Git ignores.
 
 **The chat uses [Claude Code](https://claude.com/claude-code)** if it is installed and
 signed in, and counts towards your own Claude usage. It can only use the Studio's tools,
@@ -161,9 +173,10 @@ WoodTorch may give rough guidance on joints, such as where glue works poorly. It
 does not check whether a finished piece is strong enough. Do not use it for buildings or anything else where
 failure could hurt someone. Real joints, especially glued ones, vary widely.
 
-## Setup
+## Working on WoodTorch
 
-Developed with Python 3.13.
+To change WoodTorch itself, get a copy of the repo and open a terminal in it. It is developed
+with Python 3.13.
 
 ```
 python -m venv .venv
@@ -189,4 +202,4 @@ python -m pytest tests/test_needs.py
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/Anduunu/WoodTorch/blob/main/LICENSE)

@@ -3,6 +3,20 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## WoodTorch and the Studio are one install (2026-12-31)
+
+- **Decision:** `woodtorch` on PyPI includes `woodtorch_studio`. They stay separate in the code.
+- **Why:** the Studio needs nothing extra and is small. It uses the insides of `woodtorch`, so
+  the two must always be the same version. Beginners have one thing to install.
+- **Left out:** a `woodtorch-studio` package, until the Studio needs its own dependencies, such
+  as for the online version.
+
+## NumPy is a dependency (2026-12-31)
+
+- **Decision:** installing WoodTorch installs NumPy, though our code doesn't use it.
+- **Why:** without it, PyTorch shows a warning that looks as if WoodTorch is broken.
+- **Left out:** hiding the warning, which could hide a real problem.
+
 ## Someone can use only what they have (2026-12-29)
 
 - **Decision:** a tick box, which AIs can also set, refuses an AI's design if it needs wood or screws that the
