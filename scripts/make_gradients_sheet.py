@@ -13,7 +13,7 @@ from make_operations_sheet import DOCS, UP, Words, show, standalone, table
 from torch import Tensor
 from torch.autograd.functional import jacobian
 
-from woodtorch import Board, PlacedBoard, TenonSaw, rotation
+from woodtorch import Board, Cut, PlacedBoard, TenonSaw, rotation
 from woodtorch.guides import wood
 from woodtorch.mesh import vector
 from woodtorch.render import Arrow, Scene
@@ -75,6 +75,22 @@ def cut_table(angle: float) -> str:
         for name, row in zip(RESULTS, jacobian(cut, values))
     ]
     return table(["Result", *(f"`{name}`" for name in INPUTS)], rows)
+
+
+def lengthways_table(cut: Cut, size: str, names: tuple[str, str]) -> str:
+    """The gradients of a cut that changes the board's width or thickness."""
+    def pieces(length, width, thickness, at, kerf) -> tuple[Tensor, ...]:
+        both = TenonSaw(kerf).cut(Board(length, width, thickness, "pine"), Cut(cut.into, cut.measured_from, at))
+        return tuple(value for one in both for value in (getattr(one, size), one.volume))
+
+    values = numbers(600, 90, 20, cut.at, 0.5)
+    assert torch.autograd.gradcheck(pieces, tuple(value.clone().requires_grad_() for value in values))
+    results = [f"`{name}.{field}`" for name in names for field in (size, "volume")]
+    rows = [
+        [result, *(show(value) if value.abs() > 1e-9 else "" for value in row)]
+        for result, row in zip(results, jacobian(pieces, values))
+    ]
+    return table(["Result", *(f"`{name}`" for name in INPUTS if name != "angle")], rows)
 
 
 def run_snippets() -> dict:
@@ -141,6 +157,17 @@ the whole cut. Raising `angle` moves only the far corner, because the near one s
 
 {picture("raise-at", "Both cut corners move along the board")}
 {picture("raise-angle", "Only the far cut corner moves")}
+
+**Along the board,** 40 from the reference edge
+
+{lengthways_table(Cut("top", "reference_edge", 40), "width", ("strip", "wider"))}
+
+**Through the thickness,** 10 from the bottom
+
+{lengthways_table(Cut("start", "bottom", 10), "thickness", ("lower", "upper"))}
+
+Neither of these changes `length` here, because the ends are square. If an end slopes, a cut along the board
+also changes the length of one of its pieces.
 
 ## Place
 

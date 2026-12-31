@@ -76,6 +76,27 @@ the whole cut. Raising `angle` moves only the far corner, because the near one s
 <img src="gradients/raise-at.svg" alt="Both cut corners move along the board" width="49%">
 <img src="gradients/raise-angle.svg" alt="Only the far cut corner moves" width="49%">
 
+**Along the board,** 40 from the reference edge
+
+| Result | `board.length` | `board.width` | `board.thickness` | `at` | `kerf` |
+| --- | --- | --- | --- | --- | --- |
+| `strip.width` |  |  |  | 1 |  |
+| `strip.volume` | 800 |  | 24000 | 12000 |  |
+| `wider.width` |  | 1 |  | -1 | -1 |
+| `wider.volume` | 990 | 12000 | 29700 | -12000 | -12000 |
+
+**Through the thickness,** 10 from the bottom
+
+| Result | `board.length` | `board.width` | `board.thickness` | `at` | `kerf` |
+| --- | --- | --- | --- | --- | --- |
+| `lower.thickness` |  |  |  | 1 |  |
+| `lower.volume` | 900 | 6000 |  | 54000 |  |
+| `upper.thickness` |  |  | 1 | -1 | -1 |
+| `upper.volume` | 855 | 5700 | 54000 | -54000 | -54000 |
+
+Neither of these changes `length` here, because the ends are square. If an end slopes, a cut along the board
+also changes the length of one of its pieces.
+
 ## Place
 
 Moving a board by 1 mm moves every corner by 1 mm. Turning it moves each corner in proportion to how far it

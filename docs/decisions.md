@@ -3,6 +3,15 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## One kind of cut, described by faces (2026-12-31)
+
+- **Decision:** a `Cut` names the face that the saw goes into and the face to measure from. It can go across a board,
+  along it or through its thickness. `saw.cut(board, at=350)` still works. The faces are recorded with the cut.
+- **Why:** half-laps need two directions of cut. Names of faces are easier to get right than turning the board
+  or giving a plane, and one description covers every direction.
+- **Left out:** cuts that stop partway, which come next, and tilted cuts, which are hard to do by hand. Also
+  instructions for the new directions, so a `Project` refuses them for now.
+
 ## One class or function in each file (2026-12-31)
 
 - **Decision:** each old module, such as `tools.py`, is now a folder with one class or function in each

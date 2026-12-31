@@ -44,6 +44,24 @@ ANGLED = """
 sloping, rest = saw.cut(board, at=350, angle=120)
 """
 
+FROM_END = """
+from woodtorch import Cut
+
+tail, body = saw.cut(board, Cut(into="top", measured_from="end", at=200))
+"""
+
+LENGTHWAYS = """
+strip, wider = saw.cut(board, Cut(into="top", measured_from="reference_edge", at=40))
+"""
+
+THINNER = """
+lower, upper = saw.cut(board, Cut(into="start", measured_from="bottom", at=10))
+"""
+
+SLOPING_STRIPS = """
+near, beyond = saw.cut(sloping, Cut(into="top", measured_from="reference_edge", at=40))
+"""
+
 PLACE = """
 from woodtorch import Board, PlacedBoard, contacts, rotation
 
@@ -117,7 +135,7 @@ class Words:
 def run_snippets() -> dict:
     """Everything that the snippets make, by name."""
     made: dict = {}
-    for snippet in (CUT, ANGLED, PLACE, GLUING, SCREWING, HELPING):
+    for snippet in (CUT, ANGLED, FROM_END, LENGTHWAYS, THINNER, SLOPING_STRIPS, PLACE, GLUING, SCREWING, HELPING):
         exec(snippet, made)
     return made
 
@@ -164,6 +182,21 @@ def boards_table(boards: dict[str, Board], names: dict[Board, str]) -> str:
     return table(["", *(f"`{name}`" for name in boards)], rows)
 
 
+def fold(title: str, text: str) -> str:
+    """Text that is hidden until someone chooses its title. The empty lines let it hold tables and code."""
+    return f"<details>\n<summary><b>{title}</b></summary>\n\n{text.strip()}\n\n</details>"
+
+
+def cut_table(piece: Board, names: dict[Board, str]) -> str:
+    cut = piece.made_by
+    return table(["`Operation`", "Value"], [
+        ["`kind`", f'`"{cut.kind}"`'],
+        ["`inputs`", f"({names[cut.inputs[0]]},)"],
+        ["`faces`: into, measured_from", f"`{cut.faces}`"],
+        ["`params`: at, angle, kerf", f"`{show(cut.params)}`"],
+    ])
+
+
 def joint_table(joint: Joint, params: str) -> str:
     return table(["`Joint`", "Value"], [
         ["`kind`", f'`"{joint.kind}"`'],
@@ -176,10 +209,11 @@ def joint_table(joint: Joint, params: str) -> str:
 
 
 def write_sheet(made: dict) -> str:
-    boards = {name: made[name] for name in ("board", "piece", "offcut", "sloping", "rest")}
+    cuts = ("board", "piece", "offcut", "sloping", "rest", "tail", "body", "strip", "wider", "lower", "upper", "near", "beyond")
+    boards = {name: made[name] for name in cuts}
     names = {board: f"`{name}`" for name, board in boards.items()}
     pick = lambda *chosen: boards_table({name: boards[name] for name in chosen}, names)
-    cut, sloped = made["piece"].made_by, made["sloping"].made_by
+    sloped = made["sloping"].made_by
     pairs = ", ".join(f"`{pair}`" for pair in made["touching"])
     code = lambda text: f"```python\n{text.strip()}\n```"
     pictures = lambda *files: "\n".join(f'<img src="operations/{f}.svg" alt="{alt}" width="49%">' for f, alt in files)
@@ -189,43 +223,34 @@ def write_sheet(made: dict) -> str:
         ["`rotation`", *(show(made[n].rotation) for n in ("rail", "leg"))],
     ])
     helping = helping_actions(made["project"])
-    steps = "\n\n".join(
-        f"### {name}\n\n{pictures((f'helper-{name.lower()}', action.caption.split('. ')[0]))}\n\n"
-        f"> {action.caption}\n\n**Worked out from:** {HELPERS[name]}"
-        for name, action in helping.items()
-    )
-    return f"""# Primitive operations
 
-<!-- Made by scripts/make_operations_sheet.py. Change that, not this. -->
-
-Everything that WoodTorch can do to wood today, with the data before and after. All sizes are in
-millimetres and angles in degrees. Every number is a PyTorch tensor, shown here as a plain number.
-
-| Operation | Takes | Gives | Changes the wood? |
-| --- | --- | --- | --- |
-| [Cut](#cut) | 1 `Board` | 2 new `Board`s | Yes |
-| [Glue](#glue) | 2 `PlacedBoard`s and a face of each | 1 `Joint` | No |
-| [Screw](#screw) | 2 `PlacedBoard`s, a face of each and a point | 1 `Joint` | No |
-
-Operations never change what they are given.
-
-[Pencil marks and other helping steps](#pencil-marks-and-other-helping-steps), such as clamping and
-drilling, aren't operations. They are worked out from these three.
-
-## The board
-
-Every operation starts from a `Board`. Its shape is five numbers: `length`, `width`, `thickness`,
-`start_angle` and `end_angle`. The corners and the six faces are worked out from them.
-
+    the_board = fold("The five numbers and six faces", f"""
 {pictures(("board", "A board with its six faces named"))}
 
 `length` is measured along the reference edge. An angle of 90 is square. Less than 90 leans
 towards the end as it crosses the board, and more than 90 leans back towards the start.
+""")
 
-## Cut
+    describing = fold("How a cut is described", f"""
+A `Cut` says where the line is, using the names of the board's faces:
 
-Saw straight through a board, from one long edge to the other.
+{table(["`Cut`", "Meaning"], [
+    ["`into`", "The face that the saw goes in through"],
+    ["`measured_from`", "The face to measure from. The cut runs level with it"],
+    ["`at`", "How far the line is from that face"],
+    ["`angle`", "90 is square. Only cuts across the board, through its top or bottom, can have another angle"],
+])}
 
+`saw.cut(board, at=350)` is a short way to write the most common one, `Cut(into="top", measured_from="start", at=350)`.
+
+The first board returned is on the side that you measured from, and is exactly the size asked for. The kerf, which
+is the wood turned to sawdust, comes out of the other one. Both keep their faces' names, and their grain still
+runs along `length`.
+
+A cut doesn't say how the wood is held, because the same cut can often be made in several ways.
+""")
+
+    across = fold("Across the board", f"""
 {code(CUT)}
 
 {pictures(("cut-before", "A saw cutting a board"), ("cut-after", "The piece and the offcut"))}
@@ -236,32 +261,85 @@ Saw straight through a board, from one long edge to the other.
 
 **The record of the cut**, which both new boards share as `made_by`
 
-{table(["`Operation`", "Value"], [
-    ["`kind`", f'`"{cut.kind}"`'], ["`inputs`", f"({names[cut.inputs[0]]},)"],
-    ["`params`: at, angle, kerf", f"`{show(cut.params)}`"],
-])}
+{cut_table(made["piece"], names)}
+""")
 
-The piece is exactly the length asked for. The kerf, which is the wood turned to sawdust, comes out of
-the offcut.
-
-### Cut at an angle
-
+    angled = fold("Across the board, at an angle", f"""
 {code(ANGLED)}
 
 {pictures(("angled-before", "A saw cutting a board at an angle"), ("angled-after", "The two sloping pieces"))}
 
 {pick("board", "sloping", "rest")}
 
-The record is the same kind, with `params` of `{show(sloped.params)}`. An angled saw takes more than its
-kerf from the edge: `kerf / sin(angle)`, which is {show(sloped.params[2] / torch.sin(torch.deg2rad(sloped.params[1])))} here.
+{cut_table(made["sloping"], names)}
 
-**Can't do yet:** stop part of the way through, tilt the blade, or cut along the length.
+An angled saw takes more than its kerf from the edge: `kerf / sin(angle)`, which is
+{show(sloped.params[2] / torch.sin(torch.deg2rad(sloped.params[1])))} here.
+""")
 
-## Placing boards
+    from_end = fold("Across the board, measured from the other end", f"""
+Use this when the piece you want is at the end of the board.
 
-Joining needs to know where boards are, so each is first given a place in 3D. This isn't work on the
-wood. It makes the `rail` and `leg` used below.
+{code(FROM_END)}
 
+{pictures(("from-end-before", "A saw cutting a board, measured from its end"), ("from-end-after", "The end piece is the exact one"))}
+
+{pick("board", "tail", "body")}
+
+{cut_table(made["tail"], names)}
+""")
+
+    lengthways = fold("Along the board, to make it narrower", f"""
+Woodworkers call this a rip cut.
+
+{code(LENGTHWAYS)}
+
+{pictures(("lengthways-before", "A saw cutting along a board"), ("lengthways-after", "Two narrower boards"))}
+
+{pick("board", "strip", "wider")}
+
+{cut_table(made["strip"], names)}
+
+The sawn faces are long grain, so they glue well.
+""")
+
+    thinner = fold("Through the thickness, to make it thinner", f"""
+Woodworkers call this resawing. The saw goes in at one end and comes out at the other.
+
+{code(THINNER)}
+
+{pictures(("thinner-before", "A saw going into the end of a board"), ("thinner-after", "Two thinner boards"))}
+
+{pick("board", "lower", "upper")}
+
+{cut_table(made["lower"], names)}
+""")
+
+    strips = fold("Along a board with a sloping end", f"""
+This cuts `sloping`, from the angled example, along its length.
+
+{code(SLOPING_STRIPS)}
+
+{pictures(("strips-before", "A saw cutting along a board with a sloping end"), ("strips-after", "Two strips of different lengths"))}
+
+{pick("sloping", "near", "beyond")}
+
+{cut_table(made["near"], names)}
+
+Both strips keep the sloping end, so they are different lengths. `length` is always along a board's own reference
+edge, and for `beyond` that is the sawn one.
+""")
+
+    limits = fold("What cuts can't do yet", """
+- Stop part of the way through.
+- Tilt the blade, for a sloping edge.
+- Go in a `Project`, unless they are across the board and measured from its start. There are no instructions for the
+  others yet, so a project refuses them.
+
+WoodTorch doesn't say how hard a cut is by hand. Long cuts along a board, and thinner ones, are slow with a tenon saw.
+""")
+
+    placing = fold("Place the rail and leg", f"""
 {code(PLACE)}
 
 {pictures(("placed", "A leg resting across the end of a rail"))}
@@ -270,11 +348,9 @@ wood. It makes the `rail` and `leg` used below.
 
 `contacts` finds the faces that touch, here {pairs}: the leg's first, then the rail's. Faces are
 named on the board itself, so they keep their names when it is turned.
+""")
 
-## Glue
-
-Glue two touching faces together.
-
+    gluing = fold("Glue the leg to the rail", f"""
 {code(GLUING)}
 
 {pictures(("glue-before", "Glue spread where the boards will touch"), ("glue-after", "The leg pressed onto the rail"))}
@@ -283,11 +359,9 @@ Glue two touching faces together.
 
 **Doesn't record:** how much glue, or the clamps. A `Project` chooses the clamps and refuses glue where
 none can reach.
+""")
 
-## Screw
-
-Drive a screw through the first board and into the second, square to the faces.
-
+    screwing = fold("Screw the leg to the rail", f"""
 {code(SCREWING)}
 
 {pictures(("screw-before", "A screw above the leg and rail"), ("screw-after", "The joint cut open to show the screw inside"))}
@@ -299,16 +373,92 @@ picture is cut open there: {show(made["leg"].board.thickness)} mm of the screw i
 
 **Doesn't record:** the hole. Both boards keep their original shape, and the pilot hole is only in the
 instructions.
+""")
+
+    corner = fold("The project that these steps come from", f"""
+This makes the same corner as above:
+
+{code(HELPING)}
+""")
+    steps = "\n\n".join(
+        fold(name, f"{pictures((f'helper-{name.lower()}', action.caption.split('. ')[0]))}\n\n"
+                   f"> {action.caption}\n\n**Worked out from:** {HELPERS[name]}")
+        for name, action in helping.items()
+    )
+
+    return f"""# Primitive operations
+
+<!-- Made by scripts/make_operations_sheet.py. Change that, not this. -->
+
+Everything that WoodTorch can do to wood today, with the data before and after. All sizes are in
+millimetres and angles in degrees. Every number is a PyTorch tensor, shown here as a plain number.
+
+| Operation | Takes | Gives | Changes the wood? |
+| --- | --- | --- | --- |
+| [Cut](#cut) | 1 `Board` and where to cut it | 2 new `Board`s | Yes |
+| [Glue](#glue) | 2 `PlacedBoard`s and a face of each | 1 `Joint` | No |
+| [Screw](#screw) | 2 `PlacedBoard`s, a face of each and a point | 1 `Joint` | No |
+
+Operations never change what they are given. Choose any line with an arrow to open it.
+
+[Pencil marks and other helping steps](#pencil-marks-and-other-helping-steps), such as clamping and
+drilling, aren't operations. They are worked out from these three.
+
+## The board
+
+Every operation starts from a `Board`. Its shape is five numbers: `length`, `width`, `thickness`,
+`start_angle` and `end_angle`. The corners and the six faces are worked out from them.
+
+{the_board}
+
+## Cut
+
+Saw straight through a board, in any of three directions: across it, along it, or through its thickness.
+
+{describing}
+
+{across}
+
+{angled}
+
+{from_end}
+
+{lengthways}
+
+{thinner}
+
+{strips}
+
+{limits}
+
+## Placing boards
+
+Joining needs to know where boards are, so each is first given a place in 3D. This isn't work on the
+wood. It makes the `rail` and `leg` used below.
+
+{placing}
+
+## Glue
+
+Glue two touching faces together.
+
+{gluing}
+
+## Screw
+
+Drive a screw through the first board and into the second, square to the faces.
+
+{screwing}
 
 ## Pencil marks and other helping steps
 
 A woodworker also has to mark, clamp and drill. WoodTorch adds these steps when it writes the instructions,
-so there is nothing for you to call and they don't change a board. This project makes the same corner as above:
+so there is nothing for you to call and they don't change a board.
 
-{code(HELPING)}
+These are real pictures and words from the instructions. **A** is the leg and **B** is the rail. Marks are drawn
+in red because red means "do this now", but yours will be in pencil.
 
-These are its real pictures and words. **A** is the leg and **B** is the rail. Marks are drawn in red because
-red means "do this now", but yours will be in pencil.
+{corner}
 
 {steps}
 """
@@ -318,28 +468,67 @@ red means "do this now", but yours will be in pencil.
 
 
 def cut_scenes(made: dict, name: str, piece: str, offcut: str) -> dict[str, Scene]:
+    """A cut being made, then its two pieces moved apart. The board must have a square start."""
     names, (piece, offcut) = (piece, offcut), (made[piece], made[offcut])
-    board, (at, angle, kerf) = made["board"], (p.item() for p in piece.made_by.params)
-    width, thick = board.width.item(), board.thickness.item()
-    whole, far = PlacedBoard(board), piece.far_length.item()
-    across = vector(far - at, width, 0)
-    across = across / across.norm()
-    level = axes(across, torch.linalg.cross(UP, across), UP)
-    middle = vector((at + far) / 2 + kerf / 2, width / 2, thick * 0.45)
-    saw = tool_item(made["saw"], middle, level @ _tip(8))
-    top = lambda x, y=0.0: vector(x, y, thick)
+    cut = piece.made_by
+    board, (into, measured_from) = cut.inputs[0], cut.faces
+    at, angle, kerf = (p.item() for p in cut.params)
+    size = vector(board.length.item(), board.width.item(), board.thickness.item())
+    axis = {"start": 0, "end": 0, "reference_edge": 1, "far_edge": 1, "bottom": 2, "top": 2}[measured_from]
+    backwards = measured_from in ("end", "far_edge", "top")
+    ahead = torch.eye(3, dtype=torch.float64)[axis]
+    # Where the board nearest the origin stops, and the other one starts.
+    first, second = (offcut, piece) if backwards else (piece, offcut)
+    stop = [first.length, first.width, first.thickness][axis].item()
+    restart = size[axis].item() - [second.length, second.width, second.thickness][axis].item()
+
+    # The blade lies along the line, with its teeth pointing away from the face that it goes in through.
+    up = {"top": UP, "bottom": -UP, "start": vector(-1, 0, 0), "end": vector(1, 0, 0), "reference_edge": FRONT, "far_edge": -FRONT}[into]
+    middle = size / 2
+    if axis == 0:
+        far = first.far_length.item()
+        along = vector(far - stop, size[1].item(), 0)
+        along = along / along.norm()
+        middle[0] = (stop + far) / 2 + kerf / 2
+        middle[2] *= 0.9
+    else:
+        along = vector(1, 0, 0) if into in ("top", "bottom") else vector(0, 1, 0)
+        middle[axis] = (stop + restart) / 2
+        if into == "start":
+            middle[0] = 60
+    turned = axes(along, torch.linalg.cross(up, along), up)
+    saw = tool_item(made["saw"], middle, turned @ _tip(8))
+
     gap = 70
-    b = PlacedBoard(offcut, (at + gap, 0, 0))
-    after = [Measure(top(0), top(at), FRONT, show(piece.length), 26),
-             Measure(top(at + gap), top(at + gap + offcut.length.item()), FRONT, show(offcut.length), 26)]
-    after += [Words(top(at / 2, width / 2), names[0]), Words(top(at + gap + 125, width / 2), names[1])]
+    pieces = {first: PlacedBoard(first), second: PlacedBoard(second, (restart + gap) * ahead)}
+    # Sizes are written where the saw doesn't hide them: along the front, beside the start or beside the end.
+    side = (FRONT, vector(-1, 0, 0), vector(1, 0, 0))[axis]
+    edge = (vector(0, 0, size[2].item()), vector(0, 0, size[2].item()), vector(size[0].item(), 0, 0))[axis]
+    room = [edge + 130 * side] if axis else []
+
+    def measure(low: float, long: float, text: str) -> Measure:
+        return Measure(edge + low * ahead, edge + (low + long) * ahead, side, text, 44 if axis else 26)
+
+    whole = PlacedBoard(board)
+    after = [measure(0, stop, show(vector(stop)[0])), measure(restart + gap, size[axis].item() - restart, show(size[axis] - restart))]
     if angle != 90:
-        after.append(Measure(top(0, width), top(far, width), -FRONT, show(piece.far_length), 22))
+        after.append(Measure(vector(0, *size[1:].tolist()), vector(far, *size[1:].tolist()), -FRONT, show(piece.far_length), 22))
+    if axis and board.end_angle != 90:
+        for part, placed in pieces.items():
+            low = placed.position + vector(0, 0, size[2].item())
+            after.append(Measure(low, low + vector(part.length.item(), 0, 0), FRONT, show(part.length), 26))
+    for part, word in zip((piece, offcut), names):
+        middle_of_top = pieces[part].faces["top"].corners.mean(0)
+        if axis == 0:
+            middle_of_top[0] = pieces[part].position[0] + (part.length.item() / 2 if part is first else 125)
+        after.append(Words(middle_of_top, word))
+    if backwards:
+        # The handle is in front of the far part of the board, so measure along the back.
+        edge, side = edge + vector(0, size[1].item(), 0), -FRONT
+    line = measure(size[axis].item() - at if backwards else 0, at, f"at = {at:g}")
     return {
-        f"{name}-before": Scene(
-            [wood(whole.corners), saw], [Measure(top(0), top(at), FRONT, f"at = {at:g}", 26)], [whole.corners, saw.mesh.points],
-        ),
-        f"{name}-after": Scene([wood(PlacedBoard(piece).corners), wood(b.corners, bright=False)], after),
+        f"{name}-before": Scene([wood(whole.corners), saw], [line], [whole.corners, saw.mesh.points, *room]),
+        f"{name}-after": Scene([wood(pieces[part].corners, bright=part is piece) for part in (first, second)], after, [*(placed.corners for placed in pieces.values()), *room, *(spot + (restart + gap) * ahead for spot in room)]),
     }
 
 
@@ -384,6 +573,10 @@ def scenes(made: dict) -> dict[str, Scene]:
         "board": Scene([wood(board.corners)], named),
         **cut_scenes(made, "cut", "piece", "offcut"),
         **cut_scenes(made, "angled", "sloping", "rest"),
+        **cut_scenes(made, "from-end", "tail", "body"),
+        **cut_scenes(made, "lengthways", "strip", "wider"),
+        **cut_scenes(made, "thinner", "lower", "upper"),
+        **cut_scenes(made, "strips", "near", "beyond"),
         "placed": Scene(joined, [
             Words(vector(200, 20, 40), "rail"), Words(vector(20, 200, 60), "leg"),
         ]),

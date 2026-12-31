@@ -11,6 +11,7 @@ from woodtorch._tensors import Number, require
 from woodtorch.board import Board
 from woodtorch.clamping import Solid, clamps_needed, find_spot, lying, shared_area
 from woodtorch.connections import Glue, Joint, Screw, combine_glue_and_screws
+from woodtorch.cuts import Cut
 from woodtorch.placement import PlacedBoard, contacts
 from woodtorch.project.held_together import held_together
 from woodtorch.project.name_together import name_together
@@ -93,6 +94,11 @@ class Project:
         is too short. What is left of them all is then returned as a list, in the same
         order. Use ``name=None`` to trim off waste, which is done to every board in a list.
         """
+        if isinstance(at, Cut):
+            raise ValueError(
+                "A project can only cut across a board through its top for now, because there are no instructions "
+                "for other cuts yet. Give the distance and angle instead of a Cut"
+            )
         boards = [board] if isinstance(board, Board) else list(board)
         if not boards or any(one not in self._stock_of for one in boards):
             raise ValueError("Add this board with add_stock before cutting it")

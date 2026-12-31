@@ -15,8 +15,8 @@ don't code, so keep the API explicit and predictable.
 
 ## Current state
 
-Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` (straight and angled
-through cuts), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
+Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` (through cuts across,
+along or through the thickness of a board, described by a `Cut`), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
 touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
 and `save_instructions` (a picture-led booklet). `Room` and its shapes describe the
 space, and `clashes` finds boards that pass through it or each other. `build_project`
@@ -24,7 +24,8 @@ makes a project from plain data, and `edit_plan` changes part of that data. `mis
 says what a project needs that its toolbox lacks, and `Supplies` what someone needn't buy.
 `arrange` finds a place for everything in a workshop. The Studio is a first version of a page for
 beginners.
-Not started: screws that collide, fixing to walls, and CAD export. Update this section
+`Project` only takes cuts across a board through its top, measured from its start, until the others have
+instructions. Not started: cuts that stop partway and half-laps, screws that collide, fixing to walls, and CAD export. Update this section
 as that changes.
 
 **Current milestone:** two shelves held by triangular frames, joined with screws
@@ -38,6 +39,8 @@ needs.
 - **Board:** a piece of wood with dimensions.
 - **Tool:** performs an operation on boards. It has real dimensions, such as a
   saw's kerf (the width of the cut).
+- **Cut:** where a cut goes in the wood: the face the saw goes into, the face it is measured from, and how
+  far. It never says how the wood is held, because the instructions choose that.
 - **Connection:** joins boards. Start with screws and wood glue only. Suitability
   depends on the grain of the surfaces being joined: glue is strong between
   long-grain surfaces and weak on end grain. Everything glued must be clamped until a screw
@@ -250,7 +253,7 @@ Keep the tests quick, because they must run on slow computers. Drawing is the sl
 - [docs/operations.md](docs/operations.md) shows each primitive operation: its code, pictures and the data
   before and after. It is made by `scripts/make_operations_sheet.py`, so change that and run it, never the sheet.
   - **Add to it** whenever there is a new operation, or a new situation for an existing one, such as another
-    kind of cut, joint or board shape. Give each its code, pictures, data and limits.
+    kind of cut, joint or board shape. Give each its code, pictures, data and limits, in a `fold` of its own.
   - **Review it** whenever you change `board`, `operation.py`, `placement`, `connections` or a tool that works
     on wood, such as `tools/tenon_saw.py`. Read the words and look at the pictures, including what it says
     can't be done yet. The test only notices when the numbers or words differ from what the script gives.

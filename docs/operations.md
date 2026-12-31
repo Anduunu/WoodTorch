@@ -7,11 +7,11 @@ millimetres and angles in degrees. Every number is a PyTorch tensor, shown here 
 
 | Operation | Takes | Gives | Changes the wood? |
 | --- | --- | --- | --- |
-| [Cut](#cut) | 1 `Board` | 2 new `Board`s | Yes |
+| [Cut](#cut) | 1 `Board` and where to cut it | 2 new `Board`s | Yes |
 | [Glue](#glue) | 2 `PlacedBoard`s and a face of each | 1 `Joint` | No |
 | [Screw](#screw) | 2 `PlacedBoard`s, a face of each and a point | 1 `Joint` | No |
 
-Operations never change what they are given.
+Operations never change what they are given. Choose any line with an arrow to open it.
 
 [Pencil marks and other helping steps](#pencil-marks-and-other-helping-steps), such as clamping and
 drilling, aren't operations. They are worked out from these three.
@@ -21,14 +21,44 @@ drilling, aren't operations. They are worked out from these three.
 Every operation starts from a `Board`. Its shape is five numbers: `length`, `width`, `thickness`,
 `start_angle` and `end_angle`. The corners and the six faces are worked out from them.
 
+<details>
+<summary><b>The five numbers and six faces</b></summary>
+
 <img src="operations/board.svg" alt="A board with its six faces named" width="49%">
 
 `length` is measured along the reference edge. An angle of 90 is square. Less than 90 leans
 towards the end as it crosses the board, and more than 90 leans back towards the start.
 
+</details>
+
 ## Cut
 
-Saw straight through a board, from one long edge to the other.
+Saw straight through a board, in any of three directions: across it, along it, or through its thickness.
+
+<details>
+<summary><b>How a cut is described</b></summary>
+
+A `Cut` says where the line is, using the names of the board's faces:
+
+| `Cut` | Meaning |
+| --- | --- |
+| `into` | The face that the saw goes in through |
+| `measured_from` | The face to measure from. The cut runs level with it |
+| `at` | How far the line is from that face |
+| `angle` | 90 is square. Only cuts across the board, through its top or bottom, can have another angle |
+
+`saw.cut(board, at=350)` is a short way to write the most common one, `Cut(into="top", measured_from="start", at=350)`.
+
+The first board returned is on the side that you measured from, and is exactly the size asked for. The kerf, which
+is the wood turned to sawdust, comes out of the other one. Both keep their faces' names, and their grain still
+runs along `length`.
+
+A cut doesn't say how the wood is held, because the same cut can often be made in several ways.
+
+</details>
+
+<details>
+<summary><b>Across the board</b></summary>
 
 ```python
 from woodtorch import Board, TenonSaw
@@ -61,12 +91,13 @@ piece, offcut = saw.cut(board, at=350)
 | --- | --- |
 | `kind` | `"saw_cut"` |
 | `inputs` | (`board`,) |
+| `faces`: into, measured_from | `('top', 'start')` |
 | `params`: at, angle, kerf | `(350, 90, 0.5)` |
 
-The piece is exactly the length asked for. The kerf, which is the wood turned to sawdust, comes out of
-the offcut.
+</details>
 
-### Cut at an angle
+<details>
+<summary><b>Across the board, at an angle</b></summary>
 
 ```python
 sloping, rest = saw.cut(board, at=350, angle=120)
@@ -86,15 +117,172 @@ sloping, rest = saw.cut(board, at=350, angle=120)
 | `made_by` | None | `"saw_cut"` of `board`, output 0 | `"saw_cut"` of `board`, output 1 |
 | *worked out:* `far_length` | 600 | 298.038 | 301.384 |
 
-The record is the same kind, with `params` of `(350, 120, 0.5)`. An angled saw takes more than its
-kerf from the edge: `kerf / sin(angle)`, which is 0.577 here.
+| `Operation` | Value |
+| --- | --- |
+| `kind` | `"saw_cut"` |
+| `inputs` | (`board`,) |
+| `faces`: into, measured_from | `('top', 'start')` |
+| `params`: at, angle, kerf | `(350, 120, 0.5)` |
 
-**Can't do yet:** stop part of the way through, tilt the blade, or cut along the length.
+An angled saw takes more than its kerf from the edge: `kerf / sin(angle)`, which is
+0.577 here.
+
+</details>
+
+<details>
+<summary><b>Across the board, measured from the other end</b></summary>
+
+Use this when the piece you want is at the end of the board.
+
+```python
+from woodtorch import Cut
+
+tail, body = saw.cut(board, Cut(into="top", measured_from="end", at=200))
+```
+
+<img src="operations/from-end-before.svg" alt="A saw cutting a board, measured from its end" width="49%">
+<img src="operations/from-end-after.svg" alt="The end piece is the exact one" width="49%">
+
+|  | `board` | `tail` | `body` |
+| --- | --- | --- | --- |
+| `length` | 600 | 200 | 399.5 |
+| `width` | 90 | 90 | 90 |
+| `thickness` | 20 | 20 | 20 |
+| `start_angle` | 90 | 90 | 90 |
+| `end_angle` | 90 | 90 | 90 |
+| `wood` | pine | pine | pine |
+| `made_by` | None | `"saw_cut"` of `board`, output 0 | `"saw_cut"` of `board`, output 1 |
+| *worked out:* `far_length` | 600 | 200 | 399.5 |
+
+| `Operation` | Value |
+| --- | --- |
+| `kind` | `"saw_cut"` |
+| `inputs` | (`board`,) |
+| `faces`: into, measured_from | `('top', 'end')` |
+| `params`: at, angle, kerf | `(200, 90, 0.5)` |
+
+</details>
+
+<details>
+<summary><b>Along the board, to make it narrower</b></summary>
+
+Woodworkers call this a rip cut.
+
+```python
+strip, wider = saw.cut(board, Cut(into="top", measured_from="reference_edge", at=40))
+```
+
+<img src="operations/lengthways-before.svg" alt="A saw cutting along a board" width="49%">
+<img src="operations/lengthways-after.svg" alt="Two narrower boards" width="49%">
+
+|  | `board` | `strip` | `wider` |
+| --- | --- | --- | --- |
+| `length` | 600 | 600 | 600 |
+| `width` | 90 | 40 | 49.5 |
+| `thickness` | 20 | 20 | 20 |
+| `start_angle` | 90 | 90 | 90 |
+| `end_angle` | 90 | 90 | 90 |
+| `wood` | pine | pine | pine |
+| `made_by` | None | `"saw_cut"` of `board`, output 0 | `"saw_cut"` of `board`, output 1 |
+| *worked out:* `far_length` | 600 | 600 | 600 |
+
+| `Operation` | Value |
+| --- | --- |
+| `kind` | `"saw_cut"` |
+| `inputs` | (`board`,) |
+| `faces`: into, measured_from | `('top', 'reference_edge')` |
+| `params`: at, angle, kerf | `(40, 90, 0.5)` |
+
+The sawn faces are long grain, so they glue well.
+
+</details>
+
+<details>
+<summary><b>Through the thickness, to make it thinner</b></summary>
+
+Woodworkers call this resawing. The saw goes in at one end and comes out at the other.
+
+```python
+lower, upper = saw.cut(board, Cut(into="start", measured_from="bottom", at=10))
+```
+
+<img src="operations/thinner-before.svg" alt="A saw going into the end of a board" width="49%">
+<img src="operations/thinner-after.svg" alt="Two thinner boards" width="49%">
+
+|  | `board` | `lower` | `upper` |
+| --- | --- | --- | --- |
+| `length` | 600 | 600 | 600 |
+| `width` | 90 | 90 | 90 |
+| `thickness` | 20 | 10 | 9.5 |
+| `start_angle` | 90 | 90 | 90 |
+| `end_angle` | 90 | 90 | 90 |
+| `wood` | pine | pine | pine |
+| `made_by` | None | `"saw_cut"` of `board`, output 0 | `"saw_cut"` of `board`, output 1 |
+| *worked out:* `far_length` | 600 | 600 | 600 |
+
+| `Operation` | Value |
+| --- | --- |
+| `kind` | `"saw_cut"` |
+| `inputs` | (`board`,) |
+| `faces`: into, measured_from | `('start', 'bottom')` |
+| `params`: at, angle, kerf | `(10, 90, 0.5)` |
+
+</details>
+
+<details>
+<summary><b>Along a board with a sloping end</b></summary>
+
+This cuts `sloping`, from the angled example, along its length.
+
+```python
+near, beyond = saw.cut(sloping, Cut(into="top", measured_from="reference_edge", at=40))
+```
+
+<img src="operations/strips-before.svg" alt="A saw cutting along a board with a sloping end" width="49%">
+<img src="operations/strips-after.svg" alt="Two strips of different lengths" width="49%">
+
+|  | `sloping` | `near` | `beyond` |
+| --- | --- | --- | --- |
+| `length` | 350 | 350 | 326.617 |
+| `width` | 90 | 40 | 49.5 |
+| `thickness` | 20 | 20 | 20 |
+| `start_angle` | 90 | 90 | 90 |
+| `end_angle` | 120 | 120 | 120 |
+| `wood` | pine | pine | pine |
+| `made_by` | `"saw_cut"` of `board`, output 0 | `"saw_cut"` of `sloping`, output 0 | `"saw_cut"` of `sloping`, output 1 |
+| *worked out:* `far_length` | 298.038 | 326.906 | 298.038 |
+
+| `Operation` | Value |
+| --- | --- |
+| `kind` | `"saw_cut"` |
+| `inputs` | (`sloping`,) |
+| `faces`: into, measured_from | `('top', 'reference_edge')` |
+| `params`: at, angle, kerf | `(40, 90, 0.5)` |
+
+Both strips keep the sloping end, so they are different lengths. `length` is always along a board's own reference
+edge, and for `beyond` that is the sawn one.
+
+</details>
+
+<details>
+<summary><b>What cuts can't do yet</b></summary>
+
+- Stop part of the way through.
+- Tilt the blade, for a sloping edge.
+- Go in a `Project`, unless they are across the board and measured from its start. There are no instructions for the
+  others yet, so a project refuses them.
+
+WoodTorch doesn't say how hard a cut is by hand. Long cuts along a board, and thinner ones, are slow with a tenon saw.
+
+</details>
 
 ## Placing boards
 
 Joining needs to know where boards are, so each is first given a place in 3D. This isn't work on the
 wood. It makes the `rail` and `leg` used below.
+
+<details>
+<summary><b>Place the rail and leg</b></summary>
 
 ```python
 from woodtorch import Board, PlacedBoard, contacts, rotation
@@ -119,9 +307,14 @@ touching = contacts(leg, rail)
 `contacts` finds the faces that touch, here `('bottom', 'top')`: the leg's first, then the rail's. Faces are
 named on the board itself, so they keep their names when it is turned.
 
+</details>
+
 ## Glue
 
 Glue two touching faces together.
+
+<details>
+<summary><b>Glue the leg to the rail</b></summary>
 
 ```python
 from woodtorch import Glue
@@ -144,9 +337,14 @@ glued = Glue().join(leg, "bottom", rail, "top")
 **Doesn't record:** how much glue, or the clamps. A `Project` chooses the clamps and refuses glue where
 none can reach.
 
+</details>
+
 ## Screw
 
 Drive a screw through the first board and into the second, square to the faces.
+
+<details>
+<summary><b>Screw the leg to the rail</b></summary>
 
 ```python
 from woodtorch import Screw
@@ -172,10 +370,20 @@ picture is cut open there: 20 mm of the screw is in the leg, and the other 30 mm
 **Doesn't record:** the hole. Both boards keep their original shape, and the pilot hole is only in the
 instructions.
 
+</details>
+
 ## Pencil marks and other helping steps
 
 A woodworker also has to mark, clamp and drill. WoodTorch adds these steps when it writes the instructions,
-so there is nothing for you to call and they don't change a board. This project makes the same corner as above:
+so there is nothing for you to call and they don't change a board.
+
+These are real pictures and words from the instructions. **A** is the leg and **B** is the rail. Marks are drawn
+in red because red means "do this now", but yours will be in pencil.
+
+<details>
+<summary><b>The project that these steps come from</b></summary>
+
+This makes the same corner as above:
 
 ```python
 from woodtorch import Project, TenonSaw
@@ -192,10 +400,10 @@ project.place("leg", leg_piece, (40, 0, 40), rotation("z", 90))
 project.join("leg", "rail", glue=Glue(), screw=Screw(length=50, diameter=4), at=[(20, 20, 40)])
 ```
 
-These are its real pictures and words. **A** is the leg and **B** is the rail. Marks are drawn in red because
-red means "do this now", but yours will be in pencil.
+</details>
 
-### Measure
+<details>
+<summary><b>Measure</b></summary>
 
 <img src="operations/helper-measure.svg" alt="Hook the tape on the end" width="49%">
 
@@ -203,7 +411,10 @@ red means "do this now", but yours will be in pencil.
 
 **Worked out from:** The cut's `at`, which is the piece's `length`. A sloping cut also gets a mark at `far_length` on the far edge.
 
-### Draw
+</details>
+
+<details>
+<summary><b>Draw</b></summary>
 
 <img src="operations/helper-draw.svg" alt="Hold the square tight against the edge" width="49%">
 
@@ -211,7 +422,10 @@ red means "do this now", but yours will be in pencil.
 
 **Worked out from:** The cut's `angle`. A square line uses a try square, and a sloping one joins the two marks with a ruler.
 
-### Mark
+</details>
+
+<details>
+<summary><b>Mark</b></summary>
 
 <img src="operations/helper-mark.svg" alt="On A, mark 20 mm from the front end and 20 mm from the right edge." width="49%">
 
@@ -219,7 +433,10 @@ red means "do this now", but yours will be in pencil.
 
 **Worked out from:** The screw's `x`, `y` and `z`, measured from the nearest end and edge of the top board.
 
-### Clamp
+</details>
+
+<details>
+<summary><b>Clamp</b></summary>
 
 <img src="operations/helper-clamp.svg" alt="Clamp the joint, so that nothing can slide" width="49%">
 
@@ -227,10 +444,15 @@ red means "do this now", but yours will be in pencil.
 
 **Worked out from:** The two faces that touch, and the clamps in the toolbox. The clamps chosen are kept in the step's `clamps`.
 
-### Drill
+</details>
+
+<details>
+<summary><b>Drill</b></summary>
 
 <img src="operations/helper-drill.svg" alt="Drill a thin pilot hole 50 mm deep at the mark" width="49%">
 
 > Drill a thin pilot hole 50 mm deep at the mark. Tape on the bit shows when to stop.
 
 **Worked out from:** The screw's `length`, and the same place as its mark.
+
+</details>
