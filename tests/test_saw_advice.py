@@ -3,7 +3,7 @@
 import pytest
 import torch
 
-from woodtorch import Board, Cut, Practicality, Project, TenonSaw
+from woodtorch import BandSaw, Board, Cut, Practicality, Project, TenonSaw
 
 SAW = TenonSaw(kerf=0.5)
 
@@ -72,3 +72,27 @@ def test_a_project_passes_on_the_reason():
 def test_invalid_sizes_are_rejected(size, value):
     with pytest.raises(ValueError, match="must be positive"):
         TenonSaw(0.5, **{size: value})
+
+
+# The band saw's fence can run along any side of the board that is parallel to the cut.
+
+
+@pytest.mark.parametrize("cut, changes, words", [
+    (Cut("top", "reference_edge", 40), {}, None),
+    (Cut("top", "reference_edge", 40), {"length": 2400, "end_angle": 60}, None),  # Long, with a sloping end.
+    (Cut("far_edge", "bottom", 10), {"width": 150}, None),
+    (Cut("far_edge", "bottom", 10), {"width": 151}, "too thick"),
+    (Cut("start", "bottom", 10), {}, "too thick"),
+    (Cut("top", "end", 200), {}, None),
+    (Cut("top", "reference_edge", 310), {"width": 700}, "too far from the edge.*nearer to an edge"),
+    (Cut("top", "end", 100, angle=60), {}, "isn't parallel"),
+])
+def test_band_saw_directions(cut, changes, words):
+    saw, board = BandSaw(1), make_board(**changes)
+    if words is None:
+        assert saw.advice(board, cut).worst is Practicality.GOOD
+        assert len(saw.cut(board, cut)) == 2
+    else:
+        assert saw.advice(board, cut).worst is Practicality.IMPOSSIBLE
+        with pytest.raises(ValueError, match=words):
+            saw.cut(board, cut)

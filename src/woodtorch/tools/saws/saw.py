@@ -16,14 +16,14 @@ class Saw(Tool):
 
     ``kerf`` is the width of the cut in millimetres, measured square to the blade.
 
-    ``wood_moves`` is for machines where the wood is pushed past the blade, such as a bandsaw.
-    Otherwise the wood is held still and the saw moves.
+    ``by_hand`` says whether the saw moves and the wood is held still. With a machine, the
+    wood moves instead.
     """
 
-    wood_moves: bool = False
+    by_hand: bool = True
 
-    def __init__(self, kerf: Number, *, cad: str | Path | None = None, label: str = "") -> None:
-        super().__init__(cad=cad, label=label)
+    def __init__(self, kerf: Number, *, cad: str | Path | None = None, label: str = "", **sizes: float) -> None:
+        super().__init__(cad=cad, label=label, **sizes)
         (self._kerf,) = as_tensors(kerf)
         require((self._kerf > 0) & self._kerf.isfinite(), "Saw kerf must be positive and finite")
         self._kerf_input = kerf
@@ -53,10 +53,11 @@ class Saw(Tool):
         ``advice``. The recorded operation is described in ``split``.
         """
         cut = self._as_cut(at, angle)
+        pieces = split(board, cut, self._kerf_input)
         advice = self.advice(board, cut)
         if advice.worst is Practicality.IMPOSSIBLE:
             raise ValueError(f"{advice.reason} {advice.fix}")
-        return split(board, cut, self._kerf_input)
+        return pieces
 
     @staticmethod
     def _as_cut(at: Number | Cut, angle: Number) -> Cut:

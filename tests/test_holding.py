@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from woodtorch import (
-    Board, Clamp, Cut, FoldingWorkbench, Project, QuickClamp, Saw, Screw, Table, TenonSaw, Toolbox, missing_tools, rotation,
+    BandSaw, Board, Clamp, Cut, FoldingWorkbench, Project, QuickClamp, Screw, Table, TenonSaw, Toolbox, missing_tools, rotation,
 )
 from woodtorch.clamping import Solid, all_inside
 from woodtorch.guides import CutGuide, Workshop
@@ -126,9 +126,7 @@ def test_the_instructions_show_the_same_hold():
     assert hold.caption.startswith("Clamp the wood in two places")
 
 
-def test_machines_that_the_wood_moves_through_are_refused_for_now():
-    class Machine(Saw):
-        name, wood_moves, cad = "test machine", True, TenonSaw.cad
-
-    with pytest.raises(ValueError, match="can't use a test machine yet.*wood moves"):
-        corner(saw=Machine(2))
+def test_wood_is_not_clamped_for_a_machine():
+    # The wood moves instead, so this board isn't too short.
+    leg = corner(length=60, at=40, saw=BandSaw(1)).cuts[1]
+    assert leg.hold is None and leg.clamps == ()

@@ -95,14 +95,9 @@ class Project:
         is too short. What is left of them all is then returned as a list, in the same
         order. Use ``name=None`` to trim off waste, which is done to every board in a list.
 
-        The wood must be held in two places for every cut, so the last of a board can be too
-        short to use.
+        For a hand saw, the wood must be held in two places for every cut, so the last of a board
+        can be too short to use.
         """
-        if saw.wood_moves:
-            raise ValueError(
-                f"A project can't use a {saw.name} yet. The wood moves instead of the saw, so there must first be "
-                "checks and instructions for keeping hands safe. Use a hand saw instead"
-            )
         if isinstance(at, Cut):
             raise ValueError(
                 "A project can only cut across a board through its top for now, because there are no instructions "
@@ -139,7 +134,7 @@ class Project:
                         raise  # Not even one can be cut.
                     break
                 held.append(whole)
-                if find_hold(whole, cut, ways[0]) is None:
+                if saw.by_hand and find_hold(whole, cut, ways[0]) is None:
                     # Use the first way that can hold the wood for all of these cuts.
                     able = [way for way in ways[1:] if all(find_hold(one_held, cut, way) for one_held in held)]
                     if not able:
@@ -167,7 +162,7 @@ class Project:
             )
         for source in sources:
             self._stock_of[source.offcut] = source.stock
-        self.steps.append(CutStep(saw, tuple(sources), pieces[0], name, find_hold(held[0], cut, ways[0])))
+        self.steps.append(CutStep(saw, tuple(sources), pieces[0], name, find_hold(held[0], cut, ways[0]) if saw.by_hand else None))
         return pieces[0], left[0] if isinstance(board, Board) else left
 
     @contextmanager

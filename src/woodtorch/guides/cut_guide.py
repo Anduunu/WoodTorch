@@ -36,6 +36,11 @@ class CutGuide(Guide):
 
     def __init__(self, shop: Workshop, step: CutStep) -> None:
         super().__init__(shop, step)
+        if not step.saw.by_hand:
+            raise ValueError(
+                f"WoodTorch can't explain how to use a {step.saw.name} yet, because its instructions are for holding the "
+                "wood still and moving the saw. Make this cut with a TenonSaw instead"
+            )
         board, piece = step.board, step.piece
         _, self.rest = step.saw.cut(board, piece.length, piece.end_angle)
         self.width, self.thick = number(board.width), number(board.thickness)

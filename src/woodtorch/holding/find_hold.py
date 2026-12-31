@@ -15,7 +15,7 @@ def find_hold(board: Board, cut: Cut, way: Way) -> Hold | None:
     This is for saws that move while the wood stays still. For a batch, every design must be
     held, and the answer is for one of them.
     """
-    # TODO: Tools that the wood is moved through, such as a bandsaw (Saw.wood_moves), need different
+    # TODO: Tools that the wood is moved through, such as a band saw (not Saw.by_hand), need different
     # checks. The wood isn't clamped. Instead, check that it can lie flat on the machine's table, that it is
     # big enough to guide with hands well away from the blade, and that it fits beside and under the machine.
     if cut.into not in ("top", "bottom"):

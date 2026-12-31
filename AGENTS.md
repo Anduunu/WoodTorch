@@ -15,7 +15,7 @@ don't code, so keep the API explicit and predictable.
 
 ## Current state
 
-Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` (through cuts across,
+Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` and `BandSaw` (through cuts across,
 along or through the thickness of a board, described by a `Cut`), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
 touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
 and `save_instructions` (a picture-led booklet). `Room` and its shapes describe the
@@ -25,9 +25,9 @@ says what a project needs that its toolbox lacks, and `Supplies` what someone ne
 `arrange` finds a place for everything in a workshop. The Studio is a first version of a page for
 beginners.
 `Project` only takes cuts across a board through its top, measured from its start, until the others have
-instructions. Planned next: a bandsaw, as a class in `tools/saws` with `wood_moves = True`. Projects refuse such saws until
-`find_hold` has checks for wood that is moved past the blade, and until saws can be ranked by how convenient they are
-for a cut. Both have a TODO in the code. Not started: cuts that stop partway and half-laps, screws that collide, fixing to walls, and CAD export. Update this section
+instructions. The band saw can be kept in a workshop, but instructions can't explain it yet, and `find_hold` has a
+TODO for checks on wood that is moved past the blade.
+Not started: cuts that stop partway and half-laps, screws that collide, fixing to walls, and CAD export. Update this section
 as that changes.
 
 **Current milestone:** two shelves held by triangular frames, joined with screws
@@ -45,9 +45,12 @@ needs.
   far. It never says how the wood is held, because the instructions choose that.
 - **Saw:** each kind of saw is its own class, and says in `advice` which cuts it suits: good, hard or impossible.
   It refuses only the impossible, using sizes that can be measured. `Saw`, in `tools/saws`, does the rest for them all.
+- **Band saw:** always has a fence and every cut uses it, so cuts are parallel to an end, edge or face of the board
+  and within the fence's reach.
 - **Holding:** wood must be held in two places for every cut with a hand saw, on the same side of the line and clear of
   the saw. `holding` finds where, with the same clamp rules as gluing. `Project.cut` refuses wood that nothing can
-  hold. The two pegs in a folding workbench's jaws count as both places.
+  hold. The two pegs in a folding workbench's jaws count as both places. Machines have `by_hand = False`, because the
+  wood moves.
 - **Connection:** joins boards. Start with screws and wood glue only. Suitability
   depends on the grain of the surfaces being joined: glue is strong between
   long-grain surfaces and weak on end grain. Everything glued must be clamped until a screw
@@ -93,6 +96,8 @@ tools. Its tests are in `tests/studio`.
 - Every place is saved, so that nothing moves unless the person moves it. Moving things must
   never change the instructions.
 - Wood, screws and clamps say how many the person has (`have`). For wood and screws, 0 means that they can buy it, and it is drawn dotted.
+- Tools for jobs in `NOT_USED_YET`, such as the band saw, are drawn in the workshop but are never chosen for a
+  design, because no guide explains them yet.
 - If a design needs something that isn't in the workshop, the page asks with a card. This is worked
   out from the design, so that it doesn't rely on an AI remembering to ask. It waits while there are sketches,
   because one may replace the design. With `only_theirs`, AIs can't save a design that needs more than the person has.
@@ -130,7 +135,7 @@ few words, one small action at a time.
   perform, repeat, check. New operations need their own guide, or a `Method` for a
   new way of joining. Don't write steps by hand.
 - `kept` says where a tool goes in a workshop: on the "wall", on "top" of a workbench or on
-  the "floor". Machines will go on the floor.
+  the "floor". Machines go on the floor.
 - When a guide uses another tool, add it to the rules in `needs` too.
 - Every tool has its own CAD model, a STEP file in `src/woodtorch/models`. The
   origin is the point that does the work. For a brand's tool, subclass the general
@@ -242,7 +247,7 @@ Keep the tests quick, because they must run on slow computers. Drawing is the sl
   figure needs a cited source and stated assumptions.
 - Fixing wood to walls, and rooms with more than one corner, for now.
 - Neural networks, optimisers and uncertainty modelling, for now.
-- Power tools other than saws, and non-wood processes, for now. Avoid blocking them, but don't
+- Power tools other than the band saw, and non-wood processes, for now. Avoid blocking them, but don't
   build abstractions for them yet.
 
 ## Working here

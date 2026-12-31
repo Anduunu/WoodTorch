@@ -14,13 +14,14 @@ class CutStep:
     """Cut the same piece one or more times. ``name`` is ``None`` for waste.
 
     ``hold`` is how the wood is held for the first one. The same tools can hold it for them all.
+    It is ``None`` for a machine, because then the wood moves.
     """
 
     saw: Saw
     sources: tuple[Source, ...]  # In the order they are used.
     piece: Board
     name: str | None
-    hold: Hold
+    hold: Hold | None
 
     @property
     def board(self) -> Board:
@@ -30,7 +31,7 @@ class CutStep:
     @property
     def clamps(self) -> tuple[Clamp, ...]:
         """What holds the wood. Some may not be in the toolbox, in which case ``missing_tools`` says so."""
-        return self.hold.clamps
+        return self.hold.clamps if self.hold else ()
 
     @property
     def times(self) -> int:

@@ -6,7 +6,7 @@ import pytest
 
 import tall_shelves
 from woodtorch import (
-    Board, FoldingWorkbench, Glue, Project, Screw, Table, TenonSaw, Toolbox, build_project, instructions_html,
+    BandSaw, Board, FoldingWorkbench, Glue, Project, Screw, Table, TenonSaw, Toolbox, build_project, instructions_html,
     missing_tools, rotation,
 )
 from woodtorch.guides import CutGuide, Workshop, make_cards
@@ -20,12 +20,12 @@ NAMES = {
 }
 
 
-def block(toolbox=None, *, glue=True, screw=True, width=90, angle=90.0):
+def block(toolbox=None, *, glue=True, screw=True, width=90, angle=90.0, saw=TenonSaw(0.5)):
     """Two short pieces, one lying on the other."""
     project = Project("Block", toolbox)
     board = project.add_stock("board", Board(1000, width, 20, "pine"))
-    piece, _ = project.cut(TenonSaw(0.5), board, 200, angle, name="piece")
-    other, _ = project.cut(TenonSaw(0.5), project.add_stock("other board", Board(1000, width, 20, "pine")), 200, name="other")
+    piece, _ = project.cut(saw, board, 200, angle, name="piece")
+    other, _ = project.cut(saw, project.add_stock("other board", Board(1000, width, 20, "pine")), 200, name="other")
     project.place("bottom", other, (0, 0, 0))
     project.place("top", piece, (0, 0, 20))
     project.join(
@@ -86,6 +86,11 @@ def test_a_ruler_can_do_the_work_of_a_try_square():
     assert missing.tools == ("try square", "ruler")
     (missing,) = missing_tools(block(Toolbox(square=None, ruler=None), angle=70))
     assert missing.tools == ("ruler",)
+
+
+def test_instructions_never_explain_a_machine_as_a_hand_saw():
+    with pytest.raises(ValueError, match="can't explain how to use a band saw yet.*TenonSaw instead"):
+        instructions_html(block(saw=BandSaw(1)))
 
 
 # More than one bench.
