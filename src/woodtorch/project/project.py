@@ -21,7 +21,7 @@ from woodtorch.project.steps.join_step import JoinStep
 from woodtorch.project.steps.mirror import Mirror
 from woodtorch.project.steps.repeat import Repeat
 from woodtorch.project.steps.source import Source
-from woodtorch.tools import CLAMPS, Clamp, TenonSaw, Toolbox
+from woodtorch.tools import CLAMPS, Clamp, Saw, Toolbox
 
 
 class Project:
@@ -79,7 +79,7 @@ class Project:
 
     def cut(
         self,
-        saw: TenonSaw,
+        saw: Saw,
         board: Board | Sequence[Board],
         at: Number,
         angle: Number = 90.0,

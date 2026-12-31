@@ -9,4 +9,4 @@ _KERF = {"kerf": "Width of the cut it makes"}
 
 
 def size_names(kind: str) -> Mapping[str, str]:
-    return _KERF if isinstance(KINDS[kind], t.TenonSaw) else KINDS[kind].sizes
+    return {**(_KERF if isinstance(KINDS[kind], t.Saw) else {}), **KINDS[kind].sizes}

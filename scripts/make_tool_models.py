@@ -65,6 +65,65 @@ def tenon_saw():
     return {"blade": (blade, STEEL), "back": (back, BRASS), "handle": (handle, BEECH)}
 
 
+def band_saw():
+    """The teeth are at the origin and face the front. The fence is 100 mm to the left of them."""
+    def across(radius, x, y0, y1, z):
+        """A cylinder that runs front to back."""
+        return Pos(x, (y0 + y1) / 2, z) * (Rot(90, 0, 0) * Cylinder(radius, y1 - y0))
+
+    def panel(x0, x1, z0, z1, y0, y1, radius):
+        return rounded(box(x0, x1, y0, y1, z0, z1), radius, Axis.Y)
+
+    middle, upper, lower = -172, 395, -345  # The wheels, whose right-hand edges are at the blade.
+    teeth = [(y, z) for i in range(54) for y, z in ((0, -130 + 6 * i), (4, -125 + 6 * i))]
+    blade = extrude(Plane.YZ * Polygon((16, -130), *teeth, (16, 194), align=None), 0.4, both=True)
+    housings = [panel(-420, 28, z - 200, z + 200, -45, 75, 85) for z in (upper, lower)]
+    doors = [panel(-408, 16, z - 188, z + 188, -55, -45, 74) + across(150, middle, -61, -55, z) for z in (upper, lower)]
+    knobs = [across(13, 2, -78, -55, z) for z in (upper, lower)]
+    column = box(-420, -340, -35, 65, lower, upper)
+    table = rounded(box(-320, 228, -200, 200, -30, 0), 6, Axis.Z)
+    table -= box(100, 119, -201, 201, -10, 1)  # For a mitre gauge.
+    table -= box(-1, 1, -201, 0, -31, 1)  # For changing the blade.
+    table -= cylinder(28, -31, 1, 0, 8)
+    insert = cylinder(28, -8, 0, 0, 8) - box(-3, 3, -2, 19, -9, 1)
+    trunnions = [box(x - 14, x + 14, -70, 90, -146, -30) for x in (-70, 70)]
+    post = box(-9, 9, 24, 42, 80, 260)
+    guides = rounded(box(-24, 24, 18, 48, 70, 104), 4) + box(-20, -3, 2, 18, 74, 92) + box(3, 20, 2, 18, 74, 92)
+    guard = box(-14, 14, -14, -8, 92, 196) + box(-14, -10, -8, 20, 92, 196)
+    fence = rounded(box(-128, -100, -206, 205, 1, 62), 3, Axis.Y)
+    slider = rounded(box(-150, -78, -240, -201, -34, 16), 5)
+    lever = Pos(-114, -246, -52) * (Rot(-20, 0, 0) * rounded(Box(16, 10, 70), 3))
+    tension = cylinder(8, 590, 622, middle, 15) + rounded(cylinder(30, 622, 640, middle, 15), 4)
+    cabinet = extrude(Plane.XZ * Polygon((-400, -540), (8, -540), (40, -935), (-432, -935), align=None), 105, both=True)
+    plate = rounded(box(-460, 70, -170, 190, -950, -935), 12, Axis.Z)
+    motor = rounded(across(68, middle, 75, 250, lower), 8)
+    switch = rounded(box(-408, -352, -52, -35, 40, 130), 4)
+    return {
+        "blade": (blade, STEEL),
+        "column": (column, WHITE),
+        "housings": (Compound(housings), WHITE),
+        "doors": (Compound(doors), WHITE),
+        "door knobs": (Compound(knobs), BLACK),
+        "table": (table, STEEL),
+        "table insert": (insert, DARK),
+        "trunnions": (Compound(trunnions), DARK),
+        "rail": (box(-335, 228, -224, -208, -28, -8), STEEL),
+        # Everything that slides along the rail.
+        "fence": (fence, STEEL),
+        "fence slider": (slider, DARK),
+        "fence lever": (lever, RED),
+        "guide post": (post, STEEL),
+        "guides": (guides, DARK),
+        "guard": (guard, YELLOW),
+        "tension knob": (tension, RED),
+        "stand": (Pos(0, 10, 0) * cabinet + plate, DARK),
+        "motor": (motor, DARK),
+        "switch": (switch, BLACK),
+        "start button": (across(10, -380, -58, -52, 106), (0.20, 0.60, 0.30)),
+        "stop button": (across(13, -380, -62, -52, 68), RED),
+    }
+
+
 def tape_measure():
     case = rounded(rounded(box(0, 72, -17, 17, 0, 66), 14, Axis.Y), 2)
     badge = Pos(38, 0, 33) * (Rot(90, 0, 0) * Cylinder(22, 36))
@@ -225,8 +284,8 @@ def table():
 
 
 ALL = (
-    tenon_saw, tape_measure, pencil, try_square, ruler, drill, screwdriver, glue_bottle, clamp, quick_clamp,
-    folding_workbench, table,
+    tenon_saw, band_saw, tape_measure, pencil, try_square, ruler, drill, screwdriver, glue_bottle, clamp,
+    quick_clamp, folding_workbench, table,
 )
 
 

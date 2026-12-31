@@ -15,8 +15,8 @@ don't code, so keep the API explicit and predictable.
 
 ## Current state
 
-Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` (straight and angled
-through cuts), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
+Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` and `BandSaw` (straight and
+angled through cuts, which `Saw` works out), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
 touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
 and `save_instructions` (a picture-led booklet). `Room` and its shapes describe the
 space, and `clashes` finds boards that pass through it or each other. `build_project`
@@ -24,6 +24,7 @@ makes a project from plain data, and `edit_plan` changes part of that data. `mis
 says what a project needs that its toolbox lacks, and `Supplies` what someone needn't buy.
 `arrange` finds a place for everything in a workshop. The Studio is a first version of a page for
 beginners.
+The band saw can be kept in a workshop, but instructions can't explain it yet.
 Not started: screws that collide, fixing to walls, and CAD export. Update this section
 as that changes.
 
@@ -38,6 +39,8 @@ needs.
 - **Board:** a piece of wood with dimensions.
 - **Tool:** performs an operation on boards. It has real dimensions, such as a
   saw's kerf (the width of the cut).
+- **Band saw:** always has a fence and every cut uses it, so cuts are parallel to an end of the board and within
+  the fence's reach.
 - **Connection:** joins boards. Start with screws and wood glue only. Suitability
   depends on the grain of the surfaces being joined: glue is strong between
   long-grain surfaces and weak on end grain. Everything glued must be clamped until a screw
@@ -83,6 +86,8 @@ tools. Its tests are in `tests/studio`.
 - Every place is saved, so that nothing moves unless the person moves it. Moving things must
   never change the instructions.
 - Wood, screws and clamps say how many the person has (`have`). For wood and screws, 0 means that they can buy it, and it is drawn dotted.
+- Tools for jobs in `NOT_USED_YET`, such as the band saw, are drawn in the workshop but are never chosen for a
+  design, because no guide explains them yet.
 - If a design needs something that isn't in the workshop, the page asks with a card. This is worked
   out from the design, so that it doesn't rely on an AI remembering to ask. It waits while there are sketches,
   because one may replace the design. With `only_theirs`, AIs can't save a design that needs more than the person has.
@@ -120,7 +125,7 @@ few words, one small action at a time.
   perform, repeat, check. New operations need their own guide, or a `Method` for a
   new way of joining. Don't write steps by hand.
 - `kept` says where a tool goes in a workshop: on the "wall", on "top" of a workbench or on
-  the "floor". Machines will go on the floor.
+  the "floor". Machines go on the floor.
 - When a guide uses another tool, add it to the rules in `needs` too.
 - Every tool has its own CAD model, a STEP file in `src/woodtorch/models`. The
   origin is the point that does the work. For a brand's tool, subclass the general
@@ -232,7 +237,7 @@ Keep the tests quick, because they must run on slow computers. Drawing is the sl
   figure needs a cited source and stated assumptions.
 - Fixing wood to walls, and rooms with more than one corner, for now.
 - Neural networks, optimisers and uncertainty modelling, for now.
-- Power tools and non-wood processes, for now. Avoid blocking them, but don't
+- Power tools other than the band saw, and non-wood processes, for now. Avoid blocking them, but don't
   build abstractions for them yet.
 
 ## Working here

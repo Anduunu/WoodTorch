@@ -883,6 +883,8 @@ class Workspace:
         with self._lock:
             state = self._copy()
             entry = self._tool_entry(state, name)
+            if tool_shelf.JOB_OF[entry["kind"]] in tool_shelf.NOT_USED_YET:
+                raise ValueError(f"Instructions can't use a {entry['kind']} yet, so designs are still cut with a hand saw")
             state["chosen"][tool_shelf.JOB_OF[entry["kind"]]] = name
             self._commit(state)
             return self._summary(f"Now using {name!r}.")
@@ -943,6 +945,8 @@ class Workspace:
                 state["chosen"][job] = name
             state["refused"] = [what for what in state["refused"] if kind not in what.split(" or ")]
             self._commit(state)
+            if job in tool_shelf.NOT_USED_YET:
+                return self._summary(f"Added {name!r} to the workshop. Instructions can't use it yet, so designs are still cut with a hand saw.")
             return self._summary(f"Added {name!r}, and now using it." if first else f"Added {name!r}, for when {state['chosen'][job]!r} doesn't fit.")
 
     @_action("Take a tool out of the workshop, because the person doesn't have it.", {"name": _NAME}, ("name",))
@@ -952,7 +956,7 @@ class Workspace:
             entry = self._tool_entry(state, name)
             state["tools"].remove(entry)
             job = tool_shelf.JOB_OF[entry["kind"]]
-            if state["chosen"][job] == name:
+            if state["chosen"].get(job) == name:
                 others = [e["name"] for e in state["tools"] if tool_shelf.JOB_OF[e["kind"]] == job]
                 if others:
                     state["chosen"][job] = others[0]
@@ -1265,6 +1269,7 @@ class Workspace:
                 "jobs": [
                     {
                         "title": title, "uses_all": job in tool_shelf.USES_ALL, "several": job == "bench", "counted": job in tool_shelf.COUNTED,
+                        "not_used_yet": job in tool_shelf.NOT_USED_YET,
                         "kinds": [kind for kind, one in tool_shelf.JOB_OF.items() if one == job], "chosen": state["chosen"].get(job),
                         "tools": [
                             {"name": e["name"], "kind": e["kind"], "have": e.get("have"),
