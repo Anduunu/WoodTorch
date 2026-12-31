@@ -254,6 +254,8 @@ Keep the tests quick, because they must run on slow computers. Drawing is the sl
   - **Review it** whenever you change `board`, `operation.py`, `placement`, `connections` or a tool that works
     on wood, such as `tools/tenon_saw.py`. Read the words and look at the pictures, including what it says
     can't be done yet. The test only notices when the numbers or words differ from what the script gives.
+  - **Do the same for [docs/gradients.md](docs/gradients.md)**, made by `scripts/make_gradients_sheet.py`. It says
+    which results have gradients, what they are and where they mislead.
 - Record design decisions in [docs/decisions.md](docs/decisions.md): what, why and
   what was left out. Keep each to a few lines.
 - Mark planned features as planned in the docs.
