@@ -31,6 +31,13 @@ class Workbench(Tool):
         """Whether the bench itself can hold a board of this width, without clamps."""
         return False
 
+    def pegs(self, held: float) -> tuple[float, float] | None:
+        """How far two pegs are from the end of the bench, so that both grip wood lying over this much of it.
+
+        ``None`` if there is too little wood for two, or the bench has no pegs.
+        """
+        return None
+
     def fits(self, length: float, width: float, height: float) -> bool:
         """Whether an assembly can be worked on here, rather than on the floor.
 

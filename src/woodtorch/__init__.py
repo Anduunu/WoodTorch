@@ -9,7 +9,7 @@ from woodtorch.operation import Operation
 from woodtorch.placement import Face, PlacedBoard, contacts, rotation, touching
 from woodtorch.plan import build_project, evaluate
 from woodtorch.project import Project
-from woodtorch.tools import Clamp, FoldingWorkbench, QuickClamp, Table, TenonSaw, Tool, Toolbox, Workbench
+from woodtorch.tools import Clamp, FoldingWorkbench, QuickClamp, Saw, Table, TenonSaw, Tool, Toolbox, Workbench
 from woodtorch.wood import Pine, WhiteOak, Wood
 from woodtorch.world import Box, Clash, Cylinder, Room, Slope, Solid, Space, clashes, overlap, stand
 
@@ -33,6 +33,7 @@ __all__ = [
     "Project",
     "QuickClamp",
     "Room",
+    "Saw",
     "Screw",
     "Slope",
     "Solid",

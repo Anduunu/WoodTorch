@@ -15,9 +15,10 @@ from woodtorch.tools.glue_bottle import GlueBottle
 from woodtorch.tools.models import MODELS
 from woodtorch.tools.pencil import Pencil
 from woodtorch.tools.ruler import Ruler
+from woodtorch.tools.saws.saw import Saw
+from woodtorch.tools.saws.tenon_saw import TenonSaw
 from woodtorch.tools.screwdriver import Screwdriver
 from woodtorch.tools.tape_measure import TapeMeasure
-from woodtorch.tools.tenon_saw import TenonSaw
 from woodtorch.tools.tool import Tool
 from woodtorch.tools.toolbox import Toolbox
 from woodtorch.tools.try_square import TrySquare
@@ -35,6 +36,7 @@ __all__ = [
     "Pencil",
     "QuickClamp",
     "Ruler",
+    "Saw",
     "Screwdriver",
     "Table",
     "TapeMeasure",

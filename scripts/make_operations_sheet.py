@@ -18,9 +18,11 @@ import woodtorch
 from woodtorch import Board, PlacedBoard, Project
 from woodtorch.clamping import shared_area
 from woodtorch.connections import Joint
-from woodtorch.guides import GLUE, Action, axes, lean, make_cards, tool_item, wood
+from woodtorch.cuts import Cut
+from woodtorch.guides import GLUE, Action, axes, hold_items, lean, make_cards, tool_item, wood
 from woodtorch.guides.drawing._tip import _tip
 from woodtorch.guides.drawing._wavy_line import _wavy_line
+from woodtorch.holding import Hold, first_hold, nowhere_to_hold
 from woodtorch.mesh import join, screw_mesh, strip, vector
 from woodtorch.render import Arrow, Item, Mark, Measure, Scene
 from woodtorch.render.colours import INK
@@ -54,11 +56,6 @@ LENGTHWAYS = """
 strip, wider = saw.cut(board, Cut(into="top", measured_from="reference_edge", at=40))
 """
 
-THINNER = """
-block, _ = saw.cut(board, at=60)
-lower, upper = saw.cut(block, Cut(into="start", measured_from="bottom", at=10))
-"""
-
 ADVICE = """
 across = saw.advice(board, Cut(into="top", measured_from="start", at=350))
 along = saw.advice(board, Cut(into="top", measured_from="reference_edge", at=40))
@@ -67,6 +64,14 @@ through = saw.advice(board, Cut(into="start", measured_from="bottom", at=10))
 
 SLOPING_STRIPS = """
 near, beyond = saw.cut(sloping, Cut(into="top", measured_from="reference_edge", at=40))
+"""
+
+HOLDING_WOOD = """
+from woodtorch import FoldingWorkbench, Table, Toolbox
+from woodtorch.holding import first_hold
+
+toolbox = Toolbox(bench=Table(), other_benches=(FoldingWorkbench(),))
+hold = first_hold(board, Cut(into="top", measured_from="start", at=350), toolbox)
 """
 
 PLACE = """
@@ -142,9 +147,16 @@ class Words:
 def run_snippets() -> dict:
     """Everything that the snippets make, by name."""
     made: dict = {}
-    for snippet in (CUT, ANGLED, FROM_END, LENGTHWAYS, THINNER, SLOPING_STRIPS, ADVICE, PLACE, GLUING, SCREWING, HELPING):
+    for snippet in (CUT, ANGLED, FROM_END, LENGTHWAYS, SLOPING_STRIPS, ADVICE, HOLDING_WOOD, PLACE, GLUING, SCREWING, HELPING):
         exec(snippet, made)
     return made
+
+
+def hold_for(made: dict, piece: Board) -> Hold:
+    """How the wood is held for the cut that made this piece."""
+    cut = piece.made_by
+    at, angle, _ = cut.params
+    return first_hold(cut.inputs[0], Cut(*cut.faces, at, angle), made["toolbox"])
 
 
 def helping_actions(project: Project) -> dict[str, Action]:
@@ -216,7 +228,7 @@ def joint_table(joint: Joint, params: str) -> str:
 
 
 def write_sheet(made: dict) -> str:
-    cuts = ("board", "piece", "offcut", "sloping", "rest", "tail", "body", "strip", "wider", "block", "lower", "upper", "near", "beyond")
+    cuts = ("board", "piece", "offcut", "sloping", "rest", "tail", "body", "strip", "wider", "near", "beyond")
     boards = {name: made[name] for name in cuts}
     names = {board: f"`{name}`" for name, board in boards.items()}
     saw = made["saw"]
@@ -255,7 +267,7 @@ The first board returned is on the side that you measured from, and is exactly t
 is the wood turned to sawdust, comes out of the other one. Both keep their faces' names, and their grain still
 runs along `length`.
 
-A cut doesn't say how the wood is held, because the same cut can often be made in several ways.
+A cut doesn't say how the wood is held. That is worked out from the tools that you have.
 """)
 
     across = fold("Across the board", f"""
@@ -311,19 +323,6 @@ Woodworkers call this a rip cut. This one is hard with a tenon saw, as [the saw'
 The sawn faces are long grain, so they glue well.
 """)
 
-    thinner = fold("Through the thickness, to make it thinner", f"""
-The saw goes in at one end and comes out at the other. A tenon saw can only do this to a short block, because its
-stiff back stops it 70 mm in. This cut, stopped partway, will be half of a half-lap.
-
-{code(THINNER)}
-
-{pictures(("thinner-before", "A saw going into the end of a short block"), ("thinner-after", "Two thinner blocks"))}
-
-{pick("block", "lower", "upper")}
-
-{cut_table(made["lower"], names)}
-""")
-
     strips = fold("Along a board with a sloping end", f"""
 This cuts `sloping`, from the angled example, along its length.
 
@@ -358,8 +357,32 @@ A tenon saw works this out from two of its sizes, which you can set:
 Depth is straight in from the face that the saw enters. Cuts across the grain have no greatest distance.
 """)
 
-    limits = fold("What cuts can't do yet", """
-- Stop part of the way through.
+    held_rows = []
+    for title, name in (
+        ("Across the board", "piece"), ("At an angle", "sloping"), ("From the other end", "tail"),
+        ("Along the board", "strip"), ("Along a sloping board", "near"),
+    ):
+        one = hold_for(made, made[name])
+        spots = ", ".join(f"({spot.point[0].item():.0f}, {spot.point[1].item():.0f})" for spot in one.spots)
+        held_rows.append([title, one.bench.name.capitalize(), f"{len(one.clamps)} {one.clamps[0].name}s", spots])
+    held = fold("How the wood is held", f"""
+The wood must be held in two places, or it can turn. Both must be on the same side of the line and clear of the saw.
+WoodTorch looks for places that a real clamp can reach, using the sizes of your own tools:
+
+{code(HOLDING_WOOD)}
+
+{table(["Cut", "Bench", "Held by", "Clamps at x, y"], held_rows)}
+
+- A table needs two clamps. A folding workbench's jaws count as both places if two pegs grip the wood.
+- The longer side of a cut across a board must be at least 85 mm for two F-clamps, or 189 mm for two pegs.
+- Jaws can't hold wood for a cut along a board, because the saw would run between them and into the bench.
+
+A `Project` refuses a cut that nothing can hold the wood for. If other tools could, `missing_tools` says which.
+""")
+
+    limits = fold("What cuts can't do yet", f"""
+- Stop part of the way through, as a half-lap needs.
+- Make a board thinner. {nowhere_to_hold(Cut("start", "bottom", 10))}.
 - Tilt the blade, for a sloping edge.
 - Go in a `Project`, unless they are across the board and measured from its start. There are no instructions for the
   others yet, so a project refuses them.
@@ -439,7 +462,7 @@ Every operation starts from a `Board`. Its shape is five numbers: `length`, `wid
 
 ## Cut
 
-Saw straight through a board, in any of three directions: across it, along it, or through its thickness.
+Saw straight through a board, across it or along it. Every cut here is shown on a bench, held as WoodTorch works out.
 
 {describing}
 
@@ -451,11 +474,11 @@ Saw straight through a board, in any of three directions: across it, along it, o
 
 {lengthways}
 
-{thinner}
-
 {strips}
 
 {suits}
+
+{held}
 
 {limits}
 
@@ -499,20 +522,18 @@ def cut_scenes(made: dict, name: str, piece: str, offcut: str) -> dict[str, Scen
     """A cut being made, then its two pieces moved apart. The board must have a square start."""
     names, (piece, offcut) = (piece, offcut), (made[piece], made[offcut])
     cut = piece.made_by
-    board, (into, measured_from) = cut.inputs[0], cut.faces
+    board, measured_from = cut.inputs[0], cut.faces[1]
     at, angle, kerf = (p.item() for p in cut.params)
     size = vector(board.length.item(), board.width.item(), board.thickness.item())
-    axis = {"start": 0, "end": 0, "reference_edge": 1, "far_edge": 1, "bottom": 2, "top": 2}[measured_from]
-    backwards = measured_from in ("end", "far_edge", "top")
+    axis = {"start": 0, "end": 0, "reference_edge": 1, "far_edge": 1}[measured_from]
+    backwards = measured_from in ("end", "far_edge")
     ahead = torch.eye(3, dtype=torch.float64)[axis]
     # Where the board nearest the origin stops, and the other one starts.
     first, second = (offcut, piece) if backwards else (piece, offcut)
-    stop = [first.length, first.width, first.thickness][axis].item()
-    restart = size[axis].item() - [second.length, second.width, second.thickness][axis].item()
+    stop = [first.length, first.width][axis].item()
+    restart = size[axis].item() - [second.length, second.width][axis].item()
 
-    # The blade lies along the line, with its teeth pointing away from the face that it goes in through.
-    up = {"top": UP, "bottom": -UP, "start": vector(-1, 0, 0), "end": vector(1, 0, 0), "reference_edge": FRONT, "far_edge": -FRONT}[into]
-    middle = size / 2
+    middle, along = size / 2, vector(1, 0, 0)
     if axis == 0:
         far = first.far_length.item()
         along = vector(far - stop, size[1].item(), 0)
@@ -520,18 +541,14 @@ def cut_scenes(made: dict, name: str, piece: str, offcut: str) -> dict[str, Scen
         middle[0] = (stop + far) / 2 + kerf / 2
         middle[2] *= 0.9
     else:
-        along = vector(1, 0, 0) if into in ("top", "bottom") else vector(0, 1, 0)
-        middle[axis] = (stop + restart) / 2
-        if into == "start":
-            middle[0] = 30
-    turned = axes(along, torch.linalg.cross(up, along), up)
-    saw = tool_item(made["saw"], middle, turned @ _tip(8))
+        middle[1] = (stop + restart) / 2
+    saw = tool_item(made["saw"], middle, axes(along, torch.linalg.cross(UP, along), UP) @ _tip(8))
+    hold = hold_for(made, piece)
 
     gap = 70
     pieces = {first: PlacedBoard(first), second: PlacedBoard(second, (restart + gap) * ahead)}
-    # Sizes are written where the saw doesn't hide them: along the front, beside the start or beside the end.
-    side = (FRONT, vector(-1, 0, 0), vector(1, 0, 0))[axis]
-    edge = (vector(0, 0, size[2].item()), vector(0, 0, size[2].item()), vector(size[0].item(), 0, 0))[axis]
+    # Sizes are written where the saw doesn't hide them: along the front, or beside the start.
+    side, edge = (FRONT, vector(-1, 0, 0))[axis], vector(0, 0, size[2].item())
     room = [edge + 130 * side] if axis else []
 
     def measure(low: float, long: float, text: str) -> Measure:
@@ -543,7 +560,7 @@ def cut_scenes(made: dict, name: str, piece: str, offcut: str) -> dict[str, Scen
         after.append(Measure(vector(0, *size[1:].tolist()), vector(far, *size[1:].tolist()), -FRONT, show(piece.far_length), 22))
     if axis and board.end_angle != 90:
         for part, placed in pieces.items():
-            low = placed.position + vector(0, 0, size[2].item())
+            low = placed.position + edge
             after.append(Measure(low, low + vector(part.length.item(), 0, 0), FRONT, show(part.length), 26))
     for part, word in zip((piece, offcut), names):
         middle_of_top = pieces[part].faces["top"].corners.mean(0)
@@ -554,8 +571,9 @@ def cut_scenes(made: dict, name: str, piece: str, offcut: str) -> dict[str, Scen
         # The handle is in front of the far part of the board, so measure along the back.
         edge, side = edge + vector(0, size[1].item(), 0), -FRONT
     line = measure(size[axis].item() - at if backwards else 0, at, f"at = {at:g}")
+    clamps = [spot.point + vector(0, 0, z) for spot in hold.spots for z in (-90, 150)]
     return {
-        f"{name}-before": Scene([wood(whole.corners), saw], [line], [whole.corners, saw.mesh.points, *room]),
+        f"{name}-before": Scene([*hold_items(hold, size[1].item()), wood(whole.corners), saw], [line], [whole.corners, saw.mesh.points, *clamps, *room]),
         f"{name}-after": Scene([wood(pieces[part].corners, bright=part is piece) for part in (first, second)], after, [*(placed.corners for placed in pieces.values()), *room, *(spot + (restart + gap) * ahead for spot in room)]),
     }
 
@@ -603,7 +621,6 @@ def scenes(made: dict) -> dict[str, Scene]:
         **cut_scenes(made, "angled", "sloping", "rest"),
         **cut_scenes(made, "from-end", "tail", "body"),
         **cut_scenes(made, "lengthways", "strip", "wider"),
-        **cut_scenes(made, "thinner", "lower", "upper"),
         **cut_scenes(made, "strips", "near", "beyond"),
         "placed": Scene(joined, [
             Words(vector(200, 20, 40), "rail"), Words(vector(20, 200, 60), "leg"),

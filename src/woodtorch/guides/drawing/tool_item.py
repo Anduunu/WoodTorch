@@ -24,7 +24,8 @@ def tool_item(
 ) -> Item:
     """A tool's CAD model with its working point at ``position``.
 
-    ``slide`` moves parts of the model whose names start with the given text.
+    ``slide`` moves parts of the model whose names start with the given text. It can also give
+    a move for each triangle.
     """
     parts = []
     for label, mesh in load_model(tool.cad).items():

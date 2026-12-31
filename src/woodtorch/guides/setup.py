@@ -12,8 +12,7 @@ from woodtorch.clamping import ClampSpot, Solid, all_inside, clamps_needed, find
 from woodtorch.connections import Joint
 from woodtorch.connections._depth import _depth
 from woodtorch.guides._inside import _inside
-from woodtorch.guides.drawing.axes import axes
-from woodtorch.guides.drawing.tool_item import tool_item
+from woodtorch.guides.drawing.clamp_item import clamp_item
 from woodtorch.guides.drawing.wood import wood
 from woodtorch.guides.pose import Pose
 from woodtorch.guides.workshop import Workshop
@@ -174,14 +173,7 @@ class Setup:
         return [i for i, (joint, point) in enumerate(self.screw_tops()) if joint in connection.joints and spot.clear_of(point)]
 
     def clamps(self, turn: int = 0) -> list[Item]:
-        return [
-            tool_item(
-                spot.clamp, spot.point,
-                axes(spot.inwards, torch.linalg.cross(vector(0, 0, 1), spot.inwards), vector(0, 0, 1)),
-                slide={"upper jaw": vector(0, 0, spot.gap - spot.clamp.model_gap)},
-            )
-            for _, spot in self.turns[turn]
-        ]
+        return [clamp_item(spot) for _, spot in self.turns[turn]]
 
     def in_view(self, point: Tensor) -> bool:
         """Whether a tool standing at this point can be seen past the wood."""

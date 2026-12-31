@@ -12,6 +12,7 @@ from woodtorch.board import Board
 from woodtorch.clamping import Solid, clamps_needed, find_spot, lying, shared_area
 from woodtorch.connections import Glue, Joint, Screw, combine_glue_and_screws
 from woodtorch.cuts import Cut
+from woodtorch.holding import find_hold, nowhere_to_hold, ways_to_hold
 from woodtorch.placement import PlacedBoard, contacts
 from woodtorch.project.held_together import held_together
 from woodtorch.project.name_together import name_together
@@ -22,7 +23,7 @@ from woodtorch.project.steps.join_step import JoinStep
 from woodtorch.project.steps.mirror import Mirror
 from woodtorch.project.steps.repeat import Repeat
 from woodtorch.project.steps.source import Source
-from woodtorch.tools import CLAMPS, Clamp, TenonSaw, Toolbox
+from woodtorch.tools import CLAMPS, Clamp, Saw, Toolbox
 
 
 class Project:
@@ -80,7 +81,7 @@ class Project:
 
     def cut(
         self,
-        saw: TenonSaw,
+        saw: Saw,
         board: Board | Sequence[Board],
         at: Number,
         angle: Number = 90.0,
@@ -93,7 +94,15 @@ class Project:
         Give a list of boards to cut pieces from each in turn, starting the next when one
         is too short. What is left of them all is then returned as a list, in the same
         order. Use ``name=None`` to trim off waste, which is done to every board in a list.
+
+        The wood must be held in two places for every cut, so the last of a board can be too
+        short to use.
         """
+        if saw.wood_moves:
+            raise ValueError(
+                f"A project can't use a {saw.name} yet. The wood moves instead of the saw, so there must first be "
+                "checks and instructions for keeping hands safe. Use a hand saw instead"
+            )
         if isinstance(at, Cut):
             raise ValueError(
                 "A project can only cut across a board through its top for now, because there are no instructions "
@@ -117,23 +126,38 @@ class Project:
         pieces: list[Board] = []
         sources: list[Source] = []
         left = list(boards)
+        cut, ways, held, too_short = Cut("top", "start", at, angle), ways_to_hold(self.toolbox), [], False
         wanted = times * len(boards) if name is None else times
         for index, one in enumerate(boards):
             before = len(pieces)
             while len(pieces) < (before + times if name is None else times):
+                whole = left[index]
                 try:
                     piece, left[index] = saw.cut(left[index], at, angle)
                 except ValueError:
                     if not pieces and one is boards[-1]:
                         raise  # Not even one can be cut.
                     break
+                held.append(whole)
+                if find_hold(whole, cut, ways[0]) is None:
+                    # Use the first way that can hold the wood for all of these cuts.
+                    able = [way for way in ways[1:] if all(find_hold(one_held, cut, way) for one_held in held)]
+                    if not able:
+                        if not pieces and one is boards[-1]:
+                            raise ValueError(nowhere_to_hold(cut))
+                        held.pop()
+                        left[index], too_short = whole, True
+                        break
+                    ways = able
                 pieces.append(piece)
             if len(pieces) > before:
                 sources.append(Source(self._stock_of[one], one, left[index], len(pieces) - before))
         if len(pieces) < wanted:
             raise ValueError(
                 f"There is only enough wood for {len(pieces)} of these {wanted} pieces. Use another "
-                "board, or a longer one. The saw also turns a little of the wood into sawdust"
+                "board, or a longer one. "
+                + ("The last of a board can be too short to hold while you saw it" if too_short
+                   else "The saw also turns a little of the wood into sawdust")
             )
         for other in pieces[1:]:
             require(
@@ -143,7 +167,7 @@ class Project:
             )
         for source in sources:
             self._stock_of[source.offcut] = source.stock
-        self.steps.append(CutStep(saw, tuple(sources), pieces[0], name))
+        self.steps.append(CutStep(saw, tuple(sources), pieces[0], name, find_hold(held[0], cut, ways[0])))
         return pieces[0], left[0] if isinstance(board, Board) else left
 
     @contextmanager

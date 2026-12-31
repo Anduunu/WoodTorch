@@ -1,6 +1,11 @@
 from woodtorch.tools.models import MODELS
 from woodtorch.tools.workbenches.workbench import Workbench
 
+# Measured from the end of the bench, to match the model.
+_USUAL_PEGS = (105.0, 505.0)
+_HOLES = tuple(65.0 + 80 * i for i in range(7))  # Where the pegs can be moved to.
+_PEG = 14.0  # Half the width of a peg.
+
 
 class FoldingWorkbench(Workbench):
     """A folding A-frame bench whose top is a pair of jaws with pegs.
@@ -18,6 +23,14 @@ class FoldingWorkbench(Workbench):
     top_thickness = 25.0
     max_grip = 200.0
     sizes = {**Workbench.sizes, "max_grip": "Widest board it can grip"}
+
+    def pegs(self, held: float) -> tuple[float, float] | None:
+        stretch = self.top_length / FoldingWorkbench.top_length
+        near, far = (distance * stretch for distance in _USUAL_PEGS)
+        if far + _PEG <= held:
+            return near, far
+        holes = [hole * stretch for hole in _HOLES if hole * stretch + _PEG <= held]
+        return (holes[0], holes[-1]) if len(holes) > 1 else None
 
     def grips(self, width: float) -> bool:
         return width <= self.max_grip

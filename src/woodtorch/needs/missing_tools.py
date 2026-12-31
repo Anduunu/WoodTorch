@@ -57,21 +57,28 @@ def missing_tools(project: Project, owned: Collection[str] | None = None) -> lis
         lacking.discard("square")  # A ruler would do both.
     found = {job: missing for job, missing in _MISSING.items() if job in lacking}
     # Some joints are too thick for some clamps. The project has already found the smallest that will do.
-    used = [clamp for join in project.joins for clamp in join.clamps]
+    steps = [*project.joins, *project.cuts]
+    used = [clamp for step in steps for clamp in step.clamps]
     to_get = [CLAMPS.index(clamp) for clamp in used if clamp in CLAMPS and clamp not in project.toolbox.clamps]
-    too_few = next((clamp for join in project.joins for clamp in join.clamps if join.clamps.count(clamp) > clamp.count), None)
+    short, too_few = next(((step, clamp) for step in steps for clamp in step.clamps if step.clamps.count(clamp) > clamp.count), (None, None))
+    otherwise = "Otherwise, saw on a folding workbench, using boards that it can grip."
     if too_few is not None and not to_get and "clamp" not in found:
+        sawing = short in project.cuts
         found["clamp"] = replace(
             _MISSING["clamp"], tools=tuple(clamp.name for clamp in CLAMPS if clamp.opens >= min(too_few.opens, CLAMPS[-1].opens)),
-            why="because two joints have to be held at once until the glue sets",
-            instead="Otherwise, join them with screws alone.", more=True,
+            why="because the wood has to be held in two places while you saw it" if sawing
+            else "because two joints have to be held at once until the glue sets",
+            instead=otherwise if sawing else "Otherwise, join them with screws alone.", more=True,
         )
     if to_get:
         big_enough = replace(_MISSING["clamp"], tools=tuple(clamp.name for clamp in CLAMPS[max(to_get) :]))
         if "clamp" not in found:
+            joining = any(clamp in CLAMPS and clamp not in project.toolbox.clamps for join in project.joins for clamp in join.clamps)
             big_enough = replace(
-                big_enough, why="because no clamp that you have can reach around all the joints",
-                instead="Otherwise, join the thickest pieces with screws alone.",
+                big_enough,
+                why="because no clamp that you have can reach around all the joints" if joining
+                else "because no clamp that you have can hold the wood while you saw it",
+                instead="Otherwise, join the thickest pieces with screws alone." if joining else otherwise,
             )
         found["clamp"] = big_enough
     return [found[job] for job in _MISSING if job in found]

@@ -33,7 +33,7 @@ towards the end as it crosses the board, and more than 90 leans back towards the
 
 ## Cut
 
-Saw straight through a board, in any of three directions: across it, along it, or through its thickness.
+Saw straight through a board, across it or along it. Every cut here is shown on a bench, held as WoodTorch works out.
 
 <details>
 <summary><b>How a cut is described</b></summary>
@@ -53,7 +53,7 @@ The first board returned is on the side that you measured from, and is exactly t
 is the wood turned to sawdust, comes out of the other one. Both keep their faces' names, and their grain still
 runs along `length`.
 
-A cut doesn't say how the wood is held, because the same cut can often be made in several ways.
+A cut doesn't say how the wood is held. That is worked out from the tools that you have.
 
 </details>
 
@@ -198,40 +198,6 @@ The sawn faces are long grain, so they glue well.
 </details>
 
 <details>
-<summary><b>Through the thickness, to make it thinner</b></summary>
-
-The saw goes in at one end and comes out at the other. A tenon saw can only do this to a short block, because its
-stiff back stops it 70 mm in. This cut, stopped partway, will be half of a half-lap.
-
-```python
-block, _ = saw.cut(board, at=60)
-lower, upper = saw.cut(block, Cut(into="start", measured_from="bottom", at=10))
-```
-
-<img src="operations/thinner-before.svg" alt="A saw going into the end of a short block" width="49%">
-<img src="operations/thinner-after.svg" alt="Two thinner blocks" width="49%">
-
-|  | `block` | `lower` | `upper` |
-| --- | --- | --- | --- |
-| `length` | 60 | 60 | 60 |
-| `width` | 90 | 90 | 90 |
-| `thickness` | 20 | 10 | 9.5 |
-| `start_angle` | 90 | 90 | 90 |
-| `end_angle` | 90 | 90 | 90 |
-| `wood` | pine | pine | pine |
-| `made_by` | `"saw_cut"` of `board`, output 0 | `"saw_cut"` of `block`, output 0 | `"saw_cut"` of `block`, output 1 |
-| *worked out:* `far_length` | 60 | 60 | 60 |
-
-| `Operation` | Value |
-| --- | --- |
-| `kind` | `"saw_cut"` |
-| `inputs` | (`block`,) |
-| `faces`: into, measured_from | `('start', 'bottom')` |
-| `params`: at, angle, kerf | `(10, 90, 0.5)` |
-
-</details>
-
-<details>
 <summary><b>Along a board with a sloping end</b></summary>
 
 This cuts `sloping`, from the angled example, along its length.
@@ -295,9 +261,40 @@ Depth is straight in from the face that the saw enters. Cuts across the grain ha
 </details>
 
 <details>
+<summary><b>How the wood is held</b></summary>
+
+The wood must be held in two places, or it can turn. Both must be on the same side of the line and clear of the saw.
+WoodTorch looks for places that a real clamp can reach, using the sizes of your own tools:
+
+```python
+from woodtorch import FoldingWorkbench, Table, Toolbox
+from woodtorch.holding import first_hold
+
+toolbox = Toolbox(bench=Table(), other_benches=(FoldingWorkbench(),))
+hold = first_hold(board, Cut(into="top", measured_from="start", at=350), toolbox)
+```
+
+| Cut | Bench | Held by | Clamps at x, y |
+| --- | --- | --- | --- |
+| Across the board | Sturdy table | 2 F-clamps | (77, 42), (237, 42) |
+| At an angle | Sturdy table | 2 F-clamps | (67, 42), (201, 42) |
+| From the other end | Sturdy table | 2 F-clamps | (92, 42), (278, 42) |
+| Along the board | Sturdy table | 2 F-clamps | (25, 70), (575, 70) |
+| Along a sloping board | Folding workbench | 2 F-clamps | (83, 70), (226, 80) |
+
+- A table needs two clamps. A folding workbench's jaws count as both places if two pegs grip the wood.
+- The longer side of a cut across a board must be at least 85 mm for two F-clamps, or 189 mm for two pegs.
+- Jaws can't hold wood for a cut along a board, because the saw would run between them and into the bench.
+
+A `Project` refuses a cut that nothing can hold the wood for. If other tools could, `missing_tools` says which.
+
+</details>
+
+<details>
 <summary><b>What cuts can't do yet</b></summary>
 
-- Stop part of the way through.
+- Stop part of the way through, as a half-lap needs.
+- Make a board thinner. This cut goes right through from the start, which leaves nothing below it to hold the wood by. Buy wood that is already the right size.
 - Tilt the blade, for a sloping edge.
 - Go in a `Project`, unless they are across the board and measured from its start. There are no instructions for the
   others yet, so a project refuses them.

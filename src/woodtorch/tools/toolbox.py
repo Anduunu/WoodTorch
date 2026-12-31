@@ -43,12 +43,3 @@ class Toolbox:
     @property
     def clamps(self) -> tuple[Clamp, ...]:
         return (() if self.clamp is None else (self.clamp,)) + tuple(self.other_clamps)
-
-    def clamp_for(self, thickness: float) -> Clamp | None:
-        """The first clamp that opens wide enough for this much wood and bench."""
-        return next((clamp for clamp in self.clamps if clamp.opens >= thickness), next(iter(self.clamps), None))
-
-    def bench_for_sawing(self, width: float) -> Workbench | None:
-        """The first bench that can hold a board of this width, by itself or with clamps."""
-        able = [bench for bench in self.benches if self.clamps or bench.grips(width)]
-        return next(iter(able or self.benches), None)

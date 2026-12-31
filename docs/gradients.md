@@ -85,17 +85,7 @@ the whole cut. Raising `angle` moves only the far corner, because the near one s
 | `wider.width` |  | 1 |  | -1 | -1 |
 | `wider.volume` | 990 | 12000 | 29700 | -12000 | -12000 |
 
-**Through the thickness,** 10 from the bottom of a block 60 long
-
-| Result | `board.length` | `board.width` | `board.thickness` | `at` | `kerf` |
-| --- | --- | --- | --- | --- | --- |
-| `lower.thickness` |  |  |  | 1 |  |
-| `lower.volume` | 900 | 600 |  | 5400 |  |
-| `upper.thickness` |  |  | 1 | -1 | -1 |
-| `upper.volume` | 855 | 570 | 5400 | -5400 | -5400 |
-
-Neither of these changes `length` here, because the ends are square. If an end slopes, a cut along the board
-also changes the length of one of its pieces.
+The `length` doesn't change here, because the ends are square. If an end slopes, one of the pieces changes length too.
 
 ## Place
 

@@ -138,8 +138,8 @@ def test_benches_of_different_heights_are_not_used_together():
 
 def test_a_bench_that_grips_does_away_with_clamps():
     folding, table = FoldingWorkbench(), Table()
-    assert Toolbox(bench=table, other_benches=(folding,)).bench_for_sawing(90) is table
-    assert Toolbox(bench=table, clamp=None, other_benches=(folding,)).bench_for_sawing(90) is folding
+    assert block(Toolbox(bench=table, other_benches=(folding,))).cuts[0].hold.bench is table
+    assert block(Toolbox(bench=table, clamp=None, other_benches=(folding,)), glue=False).cuts[0].hold.bench is folding
     assert [one.job for one in missing_tools(block(Toolbox(bench=table, clamp=None)))] == ["clamp"]
 
 

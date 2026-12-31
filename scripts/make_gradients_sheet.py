@@ -77,15 +77,15 @@ def cut_table(angle: float) -> str:
     return table(["Result", *(f"`{name}`" for name in INPUTS)], rows)
 
 
-def lengthways_table(length: float, cut: Cut, size: str, names: tuple[str, str]) -> str:
-    """The gradients of a cut that changes the board's width or thickness."""
+def lengthways_table() -> str:
+    """The gradients of a cut that makes a board narrower."""
     def pieces(length, width, thickness, at, kerf) -> tuple[Tensor, ...]:
-        both = TenonSaw(kerf).cut(Board(length, width, thickness, "pine"), Cut(cut.into, cut.measured_from, at))
-        return tuple(value for one in both for value in (getattr(one, size), one.volume))
+        both = TenonSaw(kerf).cut(Board(length, width, thickness, "pine"), Cut("top", "reference_edge", at))
+        return tuple(value for one in both for value in (one.width, one.volume))
 
-    values = numbers(length, 90, 20, cut.at, 0.5)
+    values = numbers(600, 90, 20, 40, 0.5)
     assert torch.autograd.gradcheck(pieces, tuple(value.clone().requires_grad_() for value in values))
-    results = [f"`{name}.{field}`" for name in names for field in (size, "volume")]
+    results = [f"`{name}.{field}`" for name in ("strip", "wider") for field in ("width", "volume")]
     rows = [
         [result, *(show(value) if value.abs() > 1e-9 else "" for value in row)]
         for result, row in zip(results, jacobian(pieces, values))
@@ -160,14 +160,9 @@ the whole cut. Raising `angle` moves only the far corner, because the near one s
 
 **Along the board,** 40 from the reference edge
 
-{lengthways_table(600, Cut("top", "reference_edge", 40), "width", ("strip", "wider"))}
+{lengthways_table()}
 
-**Through the thickness,** 10 from the bottom of a block 60 long
-
-{lengthways_table(60, Cut("start", "bottom", 10), "thickness", ("lower", "upper"))}
-
-Neither of these changes `length` here, because the ends are square. If an end slopes, a cut along the board
-also changes the length of one of its pieces.
+The `length` doesn't change here, because the ends are square. If an end slopes, one of the pieces changes length too.
 
 ## Place
 

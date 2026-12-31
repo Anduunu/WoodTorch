@@ -3,6 +3,18 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## Wood is held in two places for every cut (2026-12-31)
+
+- **Decision:** `holding` finds a bench and two places to hold the wood, on the same side of the line and clear of the
+  saw. The same answer is used to refuse a cut, to say which clamps are missing and to draw the instructions. Two pegs
+  in a folding workbench's jaws count as both places, and a table needs two clamps.
+- **Why:** one place lets the wood turn. Before this, a project accepted a 45 mm board cut at 40, and drew it on a table
+  with no clamps. A cut right through from an end is refused by the same rule, because nothing is left to hold.
+- **What changes:** the longer side of each cut must be at least 85 mm with F-clamps, or 189 mm in the jaws. Someone with
+  a table and one clamp is now asked for a second.
+- **Left out:** tools that the wood is moved through, which need other checks. `Saw.wood_moves` marks them, and projects
+  refuse them for now. Also choosing the most convenient of several saws, and standing a board up for a cut that stops.
+
 ## Each saw says which cuts it suits (2026-12-31)
 
 - **Decision:** `TenonSaw.advice` rates a cut good, hard or impossible. `max_depth`, 70 mm, is the blade below its stiff
@@ -11,7 +23,7 @@ left out. Newest first.
 - **Why:** the same cut can be easy with one saw and hopeless with another. One limit would either refuse slow cuts or
   allow ones that can't be made. This also means that wood over 70 mm thick is now refused.
 - **Left out:** other saws. A bandsaw or table saw will be a class of its own, because how it is used, held and kept safe
-  differs too. A base class can come with the second saw. Also choosing between saws, sawing from both sides, and
+  differs too, and shares the `Saw` base class. Also choosing between saws, sawing from both sides, and
   entering these sizes in the Studio.
 
 ## One kind of cut, described by faces (2026-12-31)

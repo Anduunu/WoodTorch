@@ -10,6 +10,7 @@ from woodtorch.guides.cards.need import Need
 from woodtorch.guides.colours import TAPE
 from woodtorch.guides.drawing._tip import _tip
 from woodtorch.guides.drawing.axes import axes
+from woodtorch.guides.drawing.hold_items import hold_items
 from woodtorch.guides.drawing.lean import lean
 from woodtorch.guides.drawing.piece_item import piece_item
 from woodtorch.guides.drawing.shortened import shortened
@@ -43,8 +44,9 @@ class CutGuide(Guide):
         self.end_far = self.start_far + self.far
         self.square = uses_square(step, self.tools)
         self.waste = step.name is None
-        self.bench = self.tools.bench_for_sawing(self.width)
-        self.rest_is_longer = number(board.length) - self.near >= self.near
+        self.hold = step.hold
+        self.bench = self.hold.bench
+        self.rest_is_longer = self._bench_x() > self.near
         self.support, self.support_x = self._find_support()
         self.letter = "" if self.waste else shop.letter_of(piece)
 
@@ -62,15 +64,10 @@ class CutGuide(Guide):
 
     def _bench_x(self) -> float:
         """The middle of the bench, with the cut just off its end."""
-        half = self.bench.top_length / 2
-        if self.rest_is_longer:
-            return max(self.near, self.end_far) + 30 + half
-        return min(self.near, self.end_far) - 30 - half
+        return self.hold.middle[0].item()
 
     def _find_support(self) -> tuple[Workbench | None, float]:
         """A second bench for the far end of a long board, and where its middle goes."""
-        if self.bench is None:
-            return None, 0.0
         away = 1 if self.rest_is_longer else -1
         tip = number(self.step.board.length) if self.rest_is_longer else 0.0
         end = self._bench_x() + away * self.bench.top_length / 2
@@ -84,47 +81,14 @@ class CutGuide(Guide):
 
     def _bench(self) -> list[Item]:
         """The bench, holding the longer side of the board, and any support for its end."""
-        items = self._holding_bench()
+        items = hold_items(self.hold, self.width)
         if self.support is not None:
             middle = vector(self.support_x, self.width / 2, 0)
             items.append(tool_item(self.support, middle, hide=("front pegs", "back pegs")))
         return items
 
-    @property
-    def clamp(self) -> Clamp | None:
-        """For holding the wood on a bench that can't grip it."""
-        return self.tools.clamp_for(self.thick + self.bench.top_thickness)
-
     def clamps(self) -> tuple[Clamp, ...]:
-        return () if self.bench.grips(self.width) else (self.clamp,) * len(self._clamped_at())
-
-    def _clamped_at(self) -> list[float]:
-        """How far along the wood each clamp goes, with no more clamps than there are."""
-        half, x = self.bench.top_length / 2, self._bench_x()
-        edge, inwards = (x - half, 1) if self.rest_is_longer else (x + half, -1)
-        low, high = (self.near, number(self.step.board.length)) if self.rest_is_longer else (0, self.near)
-        places = [edge + inwards * distance for distance in (70, 300)]
-        return [along for along in places if low + 15 < along < high - 15][: self.clamp.count]
-
-    def _holding_bench(self) -> list[Item]:
-        bench, x = self.bench, self._bench_x()
-        if bench.grips(self.width):
-            grip = {
-                "front pegs": vector(0, -self.width / 2, 0),
-                "back pegs": vector(0, self.width / 2, 0),
-            }
-            return [tool_item(bench, vector(x, self.width / 2, 0), slide=grip)]
-        # Without jaws, line the wood up with the front edge and clamp it there.
-        items = [tool_item(bench, vector(x, bench.top_width / 2, 0), hide=("front pegs", "back pegs"))]
-        clamp, gap = self.clamp, self.thick + bench.top_thickness
-        turned = axes(vector(0, 1, 0), vector(-1, 0, 0), vector(0, 0, 1))
-        return items + [
-            tool_item(
-                clamp, vector(along, min(self.width / 2, 60), -bench.top_thickness), turned,
-                slide={"upper jaw": vector(0, 0, gap - clamp.model_gap)},
-            )
-            for along in self._clamped_at()
-        ]
+        return self.hold.clamps
 
     def _focus(self, *extra: Tensor, tight: bool = False) -> list[Tensor]:
         low = min(self.near, self.end_far) - 90 if tight else 0.0
@@ -215,16 +179,15 @@ class CutGuide(Guide):
         ]
 
     def perform(self) -> list[Action]:
-        tools, bench = self.tools, self.bench
+        bench = self.bench
         items = [*self._bench(), *self._wood(), self._line()]
-        grips = bench.grips(self.width)
         hold = Action(
             "Hold it",
-            ("Grip the wood" if grips else "Clamp the wood")
+            ("Clamp the wood in two places" if self.hold.clamps else "Grip the wood")
             + ", with the line just past the end of the bench."
             + (" Rest the far end on your other bench." if self.support is not None else ""),
             Scene(items, (), [vector(*p) for p in self._hold_corners()]),
-            (bench, *([self.support] if self.support is not None else []), *([] if grips else [self.clamp])),
+            (bench, *([self.support] if self.support is not None else []), *dict.fromkeys(self.hold.clamps)),
         )
         across = vector(self.end_far - self.near, self.width, 0)
         across = across / across.norm()

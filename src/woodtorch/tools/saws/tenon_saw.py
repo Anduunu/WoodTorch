@@ -1,21 +1,18 @@
 from pathlib import Path
 
 import torch
-from torch import Tensor
 
 from woodtorch._tensors import Number, as_tensors, require
 from woodtorch.board import Board
 from woodtorch.connections import Advice
-from woodtorch.cuts import Cut, Practicality, cut_along_grain, cut_depth, split
-from woodtorch.tools._mm import _mm
+from woodtorch.cuts import Cut, Practicality, cut_along_grain, cut_depth
 from woodtorch.tools.models import MODELS
-from woodtorch.tools.tool import Tool
+from woodtorch.tools.saws._mm import _mm
+from woodtorch.tools.saws.saw import Saw
 
 
-class TenonSaw(Tool):
+class TenonSaw(Saw):
     """A hand saw for short, straight cuts, with a stiff back along the top of its blade.
-
-    ``kerf`` is the width of the cut in millimetres, measured square to the blade.
 
     ``max_depth`` is how much blade there is below the back. The back is thicker than the cut, so
     the saw can go no deeper. ``max_along_grain`` is how far it can sensibly cut along the grain,
@@ -39,23 +36,16 @@ class TenonSaw(Tool):
         cad: str | Path | None = None,
         label: str = "",
     ) -> None:
-        super().__init__(cad=cad, label=label)
-        (self._kerf,) = as_tensors(kerf)
+        super().__init__(kerf, cad=cad, label=label)
         self.blade_length, self.max_depth = as_tensors(blade_length, max_depth)
         (self.max_along_grain,) = as_tensors(self.blade_length / 2 if max_along_grain is None else max_along_grain)
         for size, what in (
-            (self._kerf, "kerf"), (self.blade_length, "blade length"),
-            (self.max_depth, "greatest depth"), (self.max_along_grain, "greatest distance along the grain"),
+            (self.blade_length, "blade length"), (self.max_depth, "greatest depth"),
+            (self.max_along_grain, "greatest distance along the grain"),
         ):
             require((size > 0) & size.isfinite(), f"Saw {what} must be positive and finite")
-        self._kerf_input = kerf
-
-    @property
-    def kerf(self) -> Tensor:
-        return self._kerf
 
     def advice(self, board: Board, at: Number | Cut, angle: Number = 90.0) -> Advice:
-        """How well this saw suits a cut, rated by ``Practicality``. Takes the same as ``cut``."""
         cut = self._as_cut(at, angle)
         depth, along = cut_depth(board, cut), cut_along_grain(board, cut)
         too_deep, too_far = depth > self.max_depth, along > self.max_along_grain
@@ -76,27 +66,3 @@ class TenonSaw(Tool):
         else:
             reason, fix = f"A {self.name} suits this cut.", ""
         return Advice(rating, reason, fix, Practicality)
-
-    def cut(self, board: Board, at: Number | Cut, angle: Number = 90.0) -> tuple[Board, Board]:
-        """Cut through ``board`` and return ``(piece, offcut)``.
-
-        ``piece`` measures exactly ``at`` along the reference edge, so the whole
-        kerf comes out of the offcut. ``angle`` follows the convention in
-        ``Board``. For a cut in any other direction, give a ``Cut`` instead of ``at``.
-
-        Cuts that this saw can't make are refused. Those that are only hard are made, so see
-        ``advice``. The recorded operation is described in ``split``.
-        """
-        cut = self._as_cut(at, angle)
-        advice = self.advice(board, cut)
-        if advice.worst is Practicality.IMPOSSIBLE:
-            raise ValueError(f"{advice.reason} {advice.fix}")
-        return split(board, cut, self._kerf_input)
-
-    @staticmethod
-    def _as_cut(at: Number | Cut, angle: Number) -> Cut:
-        if not isinstance(at, Cut):
-            return Cut("top", "start", at, angle)
-        if isinstance(angle, Tensor) or angle != 90:
-            raise ValueError("Give the angle to the Cut, not to the saw")
-        return at
