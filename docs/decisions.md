@@ -3,6 +3,15 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## One class or function in each file (2026-12-31)
+
+- **Decision:** each old module, such as `tools.py`, is now a folder with one class or function in each
+  file. Classes that share a base class have a folder with the base class in it. Code outside still imports
+  from the top folder, such as `woodtorch.tools`. The rules are in `AGENTS.md`.
+- **Why:** it is easier to see what exists and where to add to it. Only the layout and imports changed.
+- **Left out:** splitting up big classes, such as `Workspace`, which would change how they work. Also base
+  classes for tools that share no code, such as saws, and splitting up tests, examples and scripts.
+
 ## WoodTorch and the Studio are one install (2026-12-31)
 
 - **Decision:** `woodtorch` on PyPI includes `woodtorch_studio`. They stay separate in the code.

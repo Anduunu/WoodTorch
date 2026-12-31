@@ -13,9 +13,8 @@ import torch
 
 from woodtorch import build_project
 from woodtorch_studio import EXAMPLE, supplies, tool_shelf
-from woodtorch_studio import claude_code
-from woodtorch_studio.assistant import Assistant, Reply
-from woodtorch_studio.claude_code import ClaudeCode
+from woodtorch_studio.assistants import Assistant, ClaudeCode, Reply
+from woodtorch_studio.assistants.claude_code import claude_code
 from woodtorch_studio.mcp import GUIDE
 from woodtorch_studio.server import StudioServer, usual_workshop
 from woodtorch_studio.workspace import Workspace
@@ -442,7 +441,7 @@ def test_waiting_for_a_choice(workspace, monkeypatch):
     workspace.do("sketch_idea", {**STOOL, "fresh": True})
     threading.Timer(0.2, workspace.do, ("clear_ideas",)).start()
     assert "put the sketches away" in workspace.do("wait_for_choice")
-    monkeypatch.setattr("woodtorch_studio.workspace.CHOOSING_TIME", 0.1)
+    monkeypatch.setattr("woodtorch_studio.workspace.workspace.CHOOSING_TIME", 0.1)
     workspace.do("sketch_idea", STOOL)
     assert "haven't chosen yet" in workspace.do("wait_for_choice")
 
@@ -1235,7 +1234,7 @@ def test_an_untidy_plan_is_not_kept(workspace):
 
 
 def test_making_instructions(shelves, monkeypatch):
-    monkeypatch.setattr("woodtorch_studio.workspace.instructions_html", lambda project, *_: f"<h1>{project.name}")
+    monkeypatch.setattr("woodtorch_studio.workspace.workspace.instructions_html", lambda project, *_: f"<h1>{project.name}")
     shelves.make_booklet()
     deadline = time.time() + 20
     while shelves.view()["booklet"]["state"] != "ready" and time.time() < deadline:

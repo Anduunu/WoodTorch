@@ -3,7 +3,7 @@
 import { add, cross, dot, unit } from "./pencil.js";
 
 const STROKE = 45, LONGEST = 2200; // Milliseconds between strokes, and for a whole idea.
-// The corners around each side of a box. scene.py gives corners in the order x, then y, then z.
+// The corners around each side of a box. scene gives corners in the order x, then y, then z.
 const SIDES = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
 
 export const ideaPoints = (idea) => [...idea.boxes, ...idea.lines].flat();

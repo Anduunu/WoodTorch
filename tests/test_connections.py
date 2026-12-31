@@ -2,7 +2,8 @@ import pytest
 import torch
 
 from woodtorch import Board, Glue, PlacedBoard, Screw, Suitability, rotation
-from woodtorch.connections import _depth, _edge_distance
+from woodtorch.connections._depth import _depth
+from woodtorch.connections._edge_distance import _edge_distance
 
 
 def f64(value):

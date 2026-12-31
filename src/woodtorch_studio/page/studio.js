@@ -1,5 +1,5 @@
 // The Studio's page. The server keeps the room, design and workshop: this shows them, and
-// asks it to make every change. See workspace.py for what it can be asked to do.
+// asks it to make every change. See workspace/workspace.py for what it can be asked to do.
 
 import { Camera, Sketch, add, dot, moved, placed, shifted, stretched } from "./pencil.js";
 import { drawIdea, ideaPoints } from "./ideas.js";
@@ -397,7 +397,7 @@ function slideSpace(space, [dx, dy]) {
 }
 
 // Moving things in the workshop. Tools stay on the walls, benches on the floor, and small things on a
-// worktop. The server works out the same places in workshop.py, so keep the two alike.
+// worktop. The server works out the same places in workshop/arranging, so keep the two alike.
 
 const kept = (key) => area().items.find((item) => item.group === "kept" && item.name === key);
 const clamp = (value, half, low, high) => high - low < 2 * half ? (low + high) / 2 : Math.min(Math.max(value, low + half), high - half);
@@ -1247,7 +1247,7 @@ addEventListener("hashchange", showTab);
 // Describing wood of any size.
 
 let woodNamed = false; // Whether the person has typed a name of their own.
-/** Suggest a name such as "1x2, 1.8 m", as supplies.py does. */
+/** Suggest a name such as "1x2, 1.8 m", as supplies/wood_name.py does. */
 function nameWood() {
   const [thickness, width, long] = ["thickness", "width", "length"].map((size) => $(`wood-${size}`).valueAsNumber), kind = $("wood-kind").value;
   if (woodNamed) return;

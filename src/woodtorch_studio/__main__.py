@@ -2,7 +2,7 @@
 
 import argparse
 
-from woodtorch_studio.claude_code import ClaudeCode
+from woodtorch_studio.assistants import ClaudeCode
 from woodtorch_studio.server import run
 
 parser = argparse.ArgumentParser(prog="python -m woodtorch_studio", description="Design something to make from wood.")

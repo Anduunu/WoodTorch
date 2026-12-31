@@ -38,5 +38,5 @@ def test_changing_one_size_changes_the_rest(plan):
 
 
 def test_woodtorch_does_not_need_the_studio():
-    for path in Path(woodtorch.__file__).parent.glob("*.py"):
+    for path in Path(woodtorch.__file__).parent.rglob("*.py"):
         assert "woodtorch_studio" not in path.read_text(encoding="utf-8"), path.name

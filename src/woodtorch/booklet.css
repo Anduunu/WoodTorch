@@ -1,4 +1,4 @@
-/* Styles for the instruction booklet. Picture colours are in guides.py and render.py.
+/* Styles for the instruction booklet. Picture colours are in guides/colours.py and render/colours.py.
    Lettering is for short things. Longer advice and safety notes stay in plain type. */
 :root{color-scheme:light;--paper:#faf6ec;--card:#fffdf8;--ink:#33302e;--soft:#6b635c;--line:#cfc5b4;--red:#c42a1a;
 --hand:"Comic Mono","Cascadia Mono",Consolas,monospace}

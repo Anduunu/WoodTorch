@@ -8,7 +8,7 @@ and the triangle files it writes beside them:
 Leave out the names to build every model.
 
 Conventions: millimetres, the origin at the point that does the work, and +z
-pointing away from the wood. See woodtorch/tools.py for each tool's details.
+pointing away from the wood. See woodtorch/tools for each tool's details.
 """
 
 import math

@@ -1,8 +1,8 @@
 // Draws the room as a pencil sketch, on the graphics card so that it can be turned live.
-// It copies the style of render.py ("Andy's Pencil"), so keep the two alike.
+// It copies the style of woodtorch/render ("Andy's Pencil"), so keep the two alike.
 
 const PAPER = [0.98, 0.965, 0.925], WHITE = [1.0, 0.992, 0.973];
-const WOOD = [0.84, 0.69, 0.5], WOOD_END = [0.73, 0.56, 0.38]; // BRIGHT in guides.py.
+const WOOD = [0.84, 0.69, 0.5], WOOD_END = [0.73, 0.56, 0.38]; // BRIGHT in guides/colours.py.
 const LIGHT = [-0.75, -0.3, 0.8];
 const TONES = { floor: [0.955, 0.935, 0.89], wall: [1, 1, 1], shape: [0.975, 0.965, 0.945] };
 const DEEP = 40000; // How far the view reaches, in mm.
@@ -14,7 +14,7 @@ export const add = (a, b, by = 1) => [a[0] + b[0] * by, a[1] + b[1] * by, a[2] +
 export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 export const unit = (a) => { const n = Math.hypot(...a) || 1; return a.map((v) => v / n); };
 
-/** A view with no perspective, like Camera in render.py. */
+/** A view with no perspective, like Camera in render/camera.py. */
 export class Camera {
   constructor() {
     this.home();
@@ -73,7 +73,7 @@ in vec3 world; in vec3 onBoard; flat in vec3 facing; flat in vec3 paint; flat in
 uniform float item; uniform bool wood, toBuy; uniform vec3 size; uniform vec3 towards; uniform float clash, fade;
 layout(location = 0) out vec4 colour; layout(location = 1) out vec4 surface; layout(location = 2) out vec4 place;
 
-// How dark the grain is, as in _grain in render.py.
+// How dark the grain is, as in render/painting/_grain.py.
 float grain(vec3 p) {
   float seed = size.x * 0.013 + size.y * 0.07;
   float middle = size.y * (0.5 + 0.3 * sin(seed));
@@ -320,7 +320,7 @@ export class Sketch {
     return [];
   }
 
-  /** Fetch a mesh once. The server sends 11 numbers for each triangle: see mesh_bytes in scene.py. */
+  /** Fetch a mesh once. The server sends 11 numbers for each triangle: see scene/mesh_bytes.py. */
   async _fetch(look) {
     this.models.set(look, null);
     try {

@@ -9,7 +9,7 @@ from woodtorch.cad import load_model, triangles_are_current
 from woodtorch.guides import GUIDES, Guide
 from woodtorch.mesh import block, vector
 from woodtorch.project import CutStep, JoinStep
-from woodtorch.instructions import _caption
+from woodtorch.instructions._caption import _caption
 from woodtorch.render import Camera, Item, Measure, paint
 
 

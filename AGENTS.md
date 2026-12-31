@@ -41,7 +41,7 @@ needs.
 - **Connection:** joins boards. Start with screws and wood glue only. Suitability
   depends on the grain of the surfaces being joined: glue is strong between
   long-grain surfaces and weak on end grain. Everything glued must be clamped until a screw
-  or dry glue holds it, so `join` refuses glue where no clamp can reach (`clamping.py`).
+  or dry glue holds it, so `join` refuses glue where no clamp can reach (`clamping`).
 
 - **Project:** the list of cuts and joins. `build_order` moves each cut to just
   before its piece is needed. Matching pieces are one cut, so they are all cut together.
@@ -67,7 +67,7 @@ tools. Its tests are in `tests/studio`.
 
 - The Studio uses `woodtorch`, never the other way round. Geometry, plans and instructions
   belong in `src/woodtorch`, so that they work without a page.
-- Every change goes through an action in `workspace.py`, for both the page and AIs. A new
+- Every change goes through an action in `workspace/workspace.py`, for both the page and AIs. A new
   action with `for_ai` is automatically an MCP tool. Actions either work completely or
   raise `ValueError` in plain English and change nothing.
 - A `Workspace` holds one person's work and shares nothing. Keep it that way: an online
@@ -75,10 +75,10 @@ tools. Its tests are in `tests/studio`.
 - The Workshop tab is one place for everything a person has: tools, wood and screws. They are
   saved in `workshop.json`, apart from the design, in this repo's `workshop` folder, which Git
   ignores. A design may be drawn without the right tools, but instructions can't be made.
-- People choose tools, wood and screws from cards in sections. The tool sections are set in `tool_shelf.py`. Put new tools in `JOBS` there, and
-  a new job in `SECTIONS` too. Name tools by what they are, never by a brand.
+- People choose tools, wood and screws from cards in sections. Put new tools in `JOBS`, in
+  `tool_shelf/jobs.py`, and a new job in `SECTIONS`, in `tool_shelf/sections.py`. Name tools by what they are, never by a brand.
 - Both tabs use the same live view. The workshop has a room of its own, so actions that change a
-  room take `in_workshop`. `arrange` in `workshop.py` decides where things go, and
+  room take `in_workshop`. `arrange` in `workshop/arranging` decides where things go, and
   `studio.js` works out the same places while something is dragged. Change both together.
 - Every place is saved, so that nothing moves unless the person moves it. Moving things must
   never change the instructions.
@@ -93,7 +93,7 @@ tools. Its tests are in `tests/studio`.
   working without any AI.
 - Many AI apps cut `guide.md` short when they connect, so its most important advice goes
   first. `read_guide` gives the rest.
-- `guide.md` teaches AIs how to design. Update it with `plan.py`.
+- `guide.md` teaches AIs how to design. Update it with `plan`.
 - Waiting for the AI is the slowest part, so keep what it must read and write short. `edit_design`
   changes part of a design. A plan that is refused is kept as a draft, so that `edit_design` can
   fix it, and everything wrong with one of its lists is reported at once.
@@ -102,10 +102,10 @@ tools. Its tests are in `tests/studio`.
   choose the sketch. Actions marked `from_sketch` enforce this through `do_for_ai`.
 - Work out positions in code, not in the AI. For example, `inside` puts things in an alcove, and
   `on` puts them in the middle of a table.
-- `server.py` and `mcp.py` must not import `woodtorch` when they load. PyTorch is slow, and
+- `server` and `mcp` must not import `woodtorch` when they load. PyTorch is slow, and
   the page opens first to say so.
 - `page/ideas.js` draws the rough sketches. They must look rough, never like a finished design.
-- `page/pencil.js` redraws `render.py` on the graphics card, so that the view can be
+- `page/pencil.js` redraws `render` on the graphics card, so that the view can be
   turned live. Change both together. The page has no build step and no libraries.
 - The server is only for the person's own computer. Keep its checks on `Host` and
   `Origin`, which stop other websites from using it.
@@ -116,12 +116,12 @@ tools. Its tests are in `tests/studio`.
 These are where WoodTorch should shine. Think of LEGO booklets: lots of pictures,
 few words, one small action at a time.
 
-- Every operation has a `Guide` in `guides.py`, which always goes: get, prepare,
+- Every operation has a `Guide` in `guides`, which always goes: get, prepare,
   perform, repeat, check. New operations need their own guide, or a `Method` for a
   new way of joining. Don't write steps by hand.
 - `kept` says where a tool goes in a workshop: on the "wall", on "top" of a workbench or on
   the "floor". Machines will go on the floor.
-- When a guide uses another tool, add it to the rules in `needs.py` too.
+- When a guide uses another tool, add it to the rules in `needs` too.
 - Every tool has its own CAD model, a STEP file in `src/woodtorch/models`. The
   origin is the point that does the work. For a brand's tool, subclass the general
   one and set `cad`.
@@ -145,8 +145,8 @@ few words, one small action at a time.
 - The booklet opens with the plan and little else: one picture for each join, all from
   the same angle. Keep that screen calm. Choosing a picture shows its cuts and its
   join. Paper shows every step.
-- Page styles are in `booklet.css`. Picture colours are at the top of `guides.py`
-  and `render.py`. The font is in `fonts` with its licence.
+- Page styles are in `booklet.css`. Picture colours are in `guides/colours.py`
+  and `render/colours.py`. The font is in `fonts` with its licence.
 
 Seen from the front, x runs left to right, y front to back and z upwards.
 
@@ -167,6 +167,29 @@ Seen from the front, x runs left to right, y front to back and z upwards.
    exactly the size asked for, and the kerf comes out of the offcut.
 6. **Use millimetres internally.** For now, accept only exact millimetres.
    Nominal sizes (US first) and inches come later, converted on input.
+
+## Code layout
+
+Keep one class or function in each file, in folders that show what belongs together.
+
+- **Names:** name the file after what is in it: `QuickClamp` is in `quick_clamp.py`, and the private
+  `_depth` is in `_depth.py`. Methods stay with their class.
+- **Types:** when several classes share a base class, give them a folder and put the base class in it.
+  For example, `tools/clamps` has `clamp.py` and `quick_clamp.py`, and `tools/tool.py` is the base of them
+  all. Don't invent a base class just to make a folder.
+- **Helpers:** a helper function gets its own file too, beside whatever uses it. Start its name with `_`
+  if nothing outside its top-level folder should use it.
+- **Constants:** keep a constant in the file that uses it. If several files do, give related ones a file
+  together, such as `render/colours.py`.
+- **Imports from another top-level folder:** use the folder, as in `from woodtorch.tools import Clamp`. Its
+  `__init__.py` lists everything public, so add new names there.
+- **Imports within a top-level folder:** use the file, as in `from woodtorch.tools.tool import Tool`.
+  Importing from the folder you are in causes circular imports. For the same reason, the `__init__.py` of
+  a folder inside another has only a docstring.
+- **Data files** stay where they are, such as `models` and `booklet.css`. Mind how many folders up they are
+  when using `__file__`.
+
+Tests, examples, scripts and the page's JavaScript don't follow this.
 
 ## PyTorch rules
 
