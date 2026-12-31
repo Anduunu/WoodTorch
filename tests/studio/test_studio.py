@@ -492,6 +492,26 @@ def test_a_saw_of_your_own_is_used_for_cuts(shelves):
     assert shelves._built.project.cuts[0].saw.kerf == tool_shelf.STARTING_KERF
 
 
+def test_a_band_saw_stands_in_the_workshop_but_does_not_make_the_cuts(shelves, tmp_path):
+    said = shelves.do("add_tool", {"kind": "band saw"})
+    assert "Instructions can't use it yet" in said and "MISSING" not in said
+    shelves.do("add_tool", {"kind": "band saw", "name": "Big one", "sizes": {"kerf": 1.4, "fence_reach": 450}})
+    item = next(item for item in shelves.view()["workshop"]["items"] if item["name"] == "tool:band saw")
+    assert item["kept"] == "floor" and item["place"]["on"] == "floor" and shelves.mesh(item["mesh"])
+    job = next(job for job in shelves.view()["jobs"] if "band saw" in job["kinds"])
+    assert job["not_used_yet"] and job["chosen"] is None
+    assert [size["value"] for size in job["tools"][1]["sizes"]] == [1.4, 450, 150]
+    with pytest.raises(ValueError, match="can't use a band saw yet"):
+        shelves.do("choose_tool", {"name": "band saw"})
+    assert {cut.saw.name for cut in shelves._built.project.cuts} == {"tenon saw"}
+    # It can't stand in for a missing tenon saw either, and everything is kept.
+    shelves.do("remove_tool", {"name": "tenon saw"})
+    again = Workspace(tmp_path)
+    assert [one["tools"] for one in again.view()["missing"]] == [("tenon saw",)]
+    again.do("remove_tool", {"name": "band saw"})
+    assert "tool:Big one" in spots(again)
+
+
 def test_a_different_bench_is_drawn_at_its_real_size(shelves):
     shelves.do("choose_tool", {"name": "sturdy table"})
     shelves.do("add_tool", {"kind": "folding workbench", "name": "Small bench", "sizes": {"top_length": 500, "max_grip": 80}})
@@ -527,12 +547,13 @@ def take_out(workspace, *names):
 
 
 QUICK = ["300 mm quick-release clamp", "450 mm quick-release clamp"]
+EXTRA = ["band saw", *QUICK]  # What people don't start with.
 
 
 def test_people_start_with_enough_for_any_design(workspace):
     view = workspace.view()
-    assert [tool["name"] for job in view["jobs"] for tool in job["tools"]] == [kind for kind in tool_shelf.KINDS if kind not in QUICK]
-    assert view["not_owned"] == QUICK and view["missing"] == []
+    assert [tool["name"] for job in view["jobs"] for tool in job["tools"]] == [kind for kind in tool_shelf.KINDS if kind not in EXTRA]
+    assert view["not_owned"] == EXTRA and view["missing"] == []
 
 
 def test_every_tool_is_in_one_section(workspace):
@@ -543,7 +564,7 @@ def test_every_tool_is_in_one_section(workspace):
 
 def test_clamps_of_every_kind_are_used(workspace):
     workspace.do("add_tool", {"kind": QUICK[1]})
-    assert workspace.view()["not_owned"] == QUICK[:1]
+    assert workspace.view()["not_owned"] == EXTRA[:2]
     workspace.do("add_tool", {"kind": QUICK[0]})
     # The shorter of two alike is easier to handle, so it is used first, in whichever order they are added.
     assert "for when '300 mm quick-release clamp' doesn't fit" in workspace.do("add_tool", {"kind": QUICK[0], "name": "Long one", "sizes": {"opens": 600}})
@@ -622,13 +643,13 @@ def test_common_screws_can_be_added(workspace):
 def test_a_design_needs_tools_from_the_workshop(shelves):
     take_out(shelves, "wood glue")
     view = shelves.view()
-    assert view["not_owned"] == [*QUICK, "wood glue"]
+    assert view["not_owned"] == [*EXTRA, "wood glue"]
     (missing,) = view["missing"]
     assert missing["tools"] == ("wood glue",) and "with screws alone" in missing["text"]
     assert view["design"]["parts"]["lower shelf"]["letter"] == "E"  # It is still a finished design.
     said = shelves.do("describe")
     assert "MISSING TOOL: This needs some wood glue" in said and "There are no problems." not in said
-    assert f'"tools_they_do_not_have": {json.dumps([*QUICK, "wood glue"])}' in said
+    assert f'"tools_they_do_not_have": {json.dumps([*EXTRA, "wood glue"])}' in said
     with pytest.raises(ValueError, match="missing a tool. This needs some wood glue"):
         shelves.make_booklet()
     assert "There are no problems." in shelves.do("add_tool", {"kind": "wood glue"})
@@ -636,7 +657,7 @@ def test_a_design_needs_tools_from_the_workshop(shelves):
 
 
 def test_an_empty_workshop_still_shows_the_design(workspace):
-    take_out(workspace, *(kind for kind in tool_shelf.KINDS if kind not in QUICK))
+    take_out(workspace, *(kind for kind in tool_shelf.KINDS if kind not in EXTRA))
     workspace.do("load_example")
     view = workspace.view()
     assert view["design"]["parts"] and all(job["chosen"] is None for job in view["jobs"])
@@ -760,7 +781,7 @@ def test_the_workshop_is_saved_apart_from_the_design(tmp_path):
     assert "tools" not in json.loads((tmp_path / "work" / "workspace.json").read_text(encoding="utf-8"))
     # Another design uses the same workshop.
     view = Workspace(tmp_path / "other work", tmp_path / "workshop").view()
-    assert view["design"] is None and view["not_owned"] == ["ruler", *QUICK]
+    assert view["design"] is None and view["not_owned"] == ["band saw", "ruler", *QUICK]
     assert next(job["chosen"] for job in view["jobs"] if job["title"] == "Drilling") == "Old drill"
     assert Workspace(tmp_path / "work", tmp_path / "workshop").view()["design"]
 

@@ -11,6 +11,7 @@ from woodtorch.workshop import (
 )
 
 BENCHES = [t.FoldingWorkbench(), t.Table()]
+MACHINES = [t.BandSaw(1.0)]
 WALL = [t.TenonSaw(0.5), t.Pencil(), t.TrySquare(), t.Ruler(), t.Clamp(), t.Drill(), t.Screwdriver()]
 SMALL = [t.TapeMeasure(), t.GlueBottle()]
 ROOM = Room(2600, 1800, 2500, 200)
@@ -30,7 +31,7 @@ def full():
 
 
 @pytest.mark.parametrize("tools", [
-    BENCHES + WALL + SMALL, [t.FoldingWorkbench(), t.FoldingWorkbench(), t.Drill()], WALL + SMALL, WALL * 4 + BENCHES, [t.GlueBottle()],
+    BENCHES + MACHINES + WALL + SMALL, [t.FoldingWorkbench(), t.FoldingWorkbench(), t.Drill()], WALL + SMALL, WALL * 4 + BENCHES, [t.GlueBottle()],
 ], ids=["all", "two alike", "no bench", "many", "one"])
 def test_everything_has_its_own_place(tools):
     found = things(tools)
@@ -98,7 +99,7 @@ def test_wood_leans_on_the_wall_if_it_fits_under_the_ceiling():
 
 
 def test_things_at_rest_start_from_the_middle_of_their_bottom_or_back():
-    for tool in BENCHES + WALL + SMALL:
+    for tool in BENCHES + MACHINES + WALL + SMALL:
         low, high = tool_at_rest(tool).bounds
         assert low[2].item() == pytest.approx(0, abs=1e-6)
         if tool.kept == "wall":

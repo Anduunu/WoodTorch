@@ -715,10 +715,11 @@ function toolDetails(box, name) {
     ...(tool.name !== tool.kind ? [make("p", { className: "size" }, words(tool.kind))] : []),
     ...tool.sizes.map((size) => make("p", { className: "size" }, `${size.text}: ${exact(size.value)} mm`)),
     make("p", {}, tool.use),
+    job.not_used_yet ? make("p", {}, "Your instructions can't use this yet, so designs are still cut with a hand saw.") : "",
     job.counted ? field("How many you have", tool.have, (value) => act("set_amount", { name, have: value }), "") : "",
     ...(tool.safety ? [make("p", { className: "safe" }, tool.safety)] : []),
     make("div", { className: "row" },
-      job.tools.length > 1
+      job.tools.length > 1 && !job.not_used_yet
         ? make("button", { ariaPressed: String(first), onclick: () => act("choose_tool", { name }) }, job.uses_all ? (first ? "Used first" : "Use first") : first ? "Using this one" : "Use this one")
         : null,
       job.several && name === tool.kind ? make("button", { onclick: () => act("add_tool", { kind: tool.kind }) }, "I have another") : null,

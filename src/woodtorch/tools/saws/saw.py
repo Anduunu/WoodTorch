@@ -5,24 +5,21 @@ import torch
 from woodtorch._tensors import Number, as_tensors, require
 from woodtorch.board import Board, cot_degrees
 from woodtorch.operation import Operation
-from woodtorch.tools.models import MODELS
 from woodtorch.tools.tool import Tool
 
 
-class TenonSaw(Tool):
-    """A hand saw for straight cuts across a board.
+class Saw(Tool):
+    """Base class for tools that cut straight through a board.
 
     ``kerf`` is the width of the cut in millimetres, measured square to the blade.
-    In the model, the blade runs along x with the handle at -x.
+    ``by_hand`` says whether the saw moves and the wood is held still. With a machine, the
+    wood moves instead.
     """
 
-    name = "tenon saw"
-    use = "Start with a few gentle pulls towards you, then use long, light strokes."
-    safety = "Keep your fingers well away from the line."
-    cad = MODELS / "tenon_saw.step"
+    by_hand: bool = True
 
-    def __init__(self, kerf: Number, *, cad: str | Path | None = None, label: str = "") -> None:
-        super().__init__(cad=cad, label=label)
+    def __init__(self, kerf: Number, *, cad: str | Path | None = None, label: str = "", **sizes: float) -> None:
+        super().__init__(cad=cad, label=label, **sizes)
         (self._kerf,) = as_tensors(kerf)
         require((self._kerf > 0) & self._kerf.isfinite(), "Saw kerf must be positive and finite")
         self._kerf_input = kerf

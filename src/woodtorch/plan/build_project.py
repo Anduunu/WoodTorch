@@ -14,12 +14,12 @@ from woodtorch.plan.reading._problems import _Problems
 from woodtorch.plan.reading._reader import _Reader
 from woodtorch.plan.reading.plan_sizes import plan_sizes
 from woodtorch.project import Project
-from woodtorch.tools import TenonSaw, Toolbox
+from woodtorch.tools import Saw, TenonSaw, Toolbox
 
 PLAN_FIELDS = ("name", "sizes", "boards", "cuts", "mirror", "parts", "joins")
 
 
-def build_project(plan: Mapping, *, toolbox: Toolbox | None = None, saw: TenonSaw | None = None) -> Project:
+def build_project(plan: Mapping, *, toolbox: Toolbox | None = None, saw: Saw | None = None) -> Project:
     """Make every cut and joint in a plan.
 
     A plan has these fields. Everything but ``name`` may be left out:

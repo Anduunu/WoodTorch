@@ -3,6 +3,17 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## Saws share a base class, and there is a band saw (2026-12-31)
+
+- **Decision:** `Saw` has the kerf and works out the cut. `TenonSaw` and `BandSaw` inherit from it. A band saw
+  always has a fence and always uses it, so it refuses cuts that aren't parallel to an end of the board, or are
+  further from it than the fence reaches. The Studio draws it in the workshop, but never chooses it for a design.
+- **Why:** two saws now share real code. With a band saw the wood moves and the blade doesn't, so the steps for
+  a hand saw would be wrong and unsafe. Assuming a fence keeps cuts
+  straight and pieces the same length, without asking what each person has.
+- **Left out:** a guide for band saws, choosing a saw for each cut, cutting without a fence, such as curves, and
+  cutting along the grain.
+
 ## One class or function in each file (2026-12-31)
 
 - **Decision:** each old module, such as `tools.py`, is now a folder with one class or function in each

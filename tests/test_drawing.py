@@ -41,6 +41,20 @@ def test_benches_match_their_models():
         assert points[:, 2].max() == pytest.approx(0)
 
 
+def test_the_band_saw_matches_its_model():
+    parts = load_model(tools.BandSaw.cad)
+    bounds = {label: mesh.bounds for label, mesh in parts.items()}
+    assert bounds["blade"][0][1].item() == pytest.approx(0) and bounds["table"][1][2].item() == pytest.approx(0)
+    fence, column = bounds["fence"], bounds["column"]
+    assert fence[1][0].item() == pytest.approx(-100) and bounds["table"][0][2] < 0 < fence[0][2]
+    # There is room for the whole fence to slide as far as it is said to.
+    assert tools.BandSaw.fence_reach + (fence[1] - fence[0])[0] <= -column[1][0]
+    # The guides slide up until they meet the housing above them.
+    housing = parts["housings"].points[:, 2]
+    low, high = bounds["guides"]
+    assert housing[housing > 0].min() - (high - low)[2] >= tools.BandSaw.max_thickness
+
+
 def test_a_custom_model_can_be_read(tmp_path):
     build123d = pytest.importorskip("build123d")
     path = tmp_path / "my_saw.step"
