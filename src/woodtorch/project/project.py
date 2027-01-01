@@ -11,7 +11,10 @@ from woodtorch._tensors import Number, require
 from woodtorch.board import Board
 from woodtorch.clamping import Solid, clamps_needed, find_spot, lying, shared_area
 from woodtorch.connections import Glue, Joint, Screw, combine_glue_and_screws
+from woodtorch.cuts import Cut
+from woodtorch.holding import find_hold, nowhere_to_hold, ways_to_hold
 from woodtorch.placement import PlacedBoard, contacts
+from woodtorch.project._refuse_laps import _refuse_laps
 from woodtorch.project.held_together import held_together
 from woodtorch.project.name_together import name_together
 from woodtorch.project.point import Point
@@ -21,7 +24,7 @@ from woodtorch.project.steps.join_step import JoinStep
 from woodtorch.project.steps.mirror import Mirror
 from woodtorch.project.steps.repeat import Repeat
 from woodtorch.project.steps.source import Source
-from woodtorch.tools import CLAMPS, Clamp, Saw, Toolbox
+from woodtorch.tools import CLAMPS, Clamp, Saw, Toolbox, rank_saws
 
 
 class Project:
@@ -56,6 +59,7 @@ class Project:
         With ``count``, add that many alike, called "``name`` 1", "``name`` 2" and so on,
         and return a list. Give the whole list to ``cut``, which works out which to use.
         """
+        _refuse_laps(board)
         if count is None:
             names, boards = [name], [board]
         else:
@@ -79,7 +83,7 @@ class Project:
 
     def cut(
         self,
-        saw: Saw,
+        saw: Saw | Sequence[Saw],
         board: Board | Sequence[Board],
         at: Number,
         angle: Number = 90.0,
@@ -92,7 +96,17 @@ class Project:
         Give a list of boards to cut pieces from each in turn, starting the next when one
         is too short. What is left of them all is then returned as a list, in the same
         order. Use ``name=None`` to trim off waste, which is done to every board in a list.
+
+        Give a list of saws to use the easiest one for this cut, as ``rank_saws`` says.
+
+        For a hand saw, the wood must be held in two places for every cut, so the last of a board
+        can be too short to use.
         """
+        if isinstance(at, Cut):
+            raise ValueError(
+                "A project can only cut across a board through its top for now, because there are no instructions "
+                "for other cuts yet. Give the distance and angle instead of a Cut"
+            )
         boards = [board] if isinstance(board, Board) else list(board)
         if not boards or any(one not in self._stock_of for one in boards):
             raise ValueError("Add this board with add_stock before cutting it")
@@ -108,26 +122,48 @@ class Project:
                     torch.isclose(getattr(one, size), getattr(boards[0], size)),
                     f"Pieces cut together must come from boards of the same {size}",
                 )
+        cut = Cut("top", "start", at, angle)
+        if not isinstance(saw, Saw):
+            saws = list(saw)
+            if not saws:
+                raise ValueError("Give at least one saw to cut with")
+            # If none can make the cut, the first says why.
+            saw = next((one for one, _ in rank_saws(saws, boards[0], cut)), saws[0])
         pieces: list[Board] = []
         sources: list[Source] = []
         left = list(boards)
+        ways, held, too_short = ways_to_hold(self.toolbox), [], False
         wanted = times * len(boards) if name is None else times
         for index, one in enumerate(boards):
             before = len(pieces)
             while len(pieces) < (before + times if name is None else times):
+                whole = left[index]
                 try:
                     piece, left[index] = saw.cut(left[index], at, angle)
                 except ValueError:
                     if not pieces and one is boards[-1]:
                         raise  # Not even one can be cut.
                     break
+                held.append(whole)
+                if saw.by_hand and find_hold(whole, cut, ways[0]) is None:
+                    # Use the first way that can hold the wood for all of these cuts.
+                    able = [way for way in ways[1:] if all(find_hold(one_held, cut, way) for one_held in held)]
+                    if not able:
+                        if not pieces and one is boards[-1]:
+                            raise ValueError(nowhere_to_hold(cut))
+                        held.pop()
+                        left[index], too_short = whole, True
+                        break
+                    ways = able
                 pieces.append(piece)
             if len(pieces) > before:
                 sources.append(Source(self._stock_of[one], one, left[index], len(pieces) - before))
         if len(pieces) < wanted:
             raise ValueError(
                 f"There is only enough wood for {len(pieces)} of these {wanted} pieces. Use another "
-                "board, or a longer one. The saw also turns a little of the wood into sawdust"
+                "board, or a longer one. "
+                + ("The last of a board can be too short to hold while you saw it" if too_short
+                   else "The saw also turns a little of the wood into sawdust")
             )
         for other in pieces[1:]:
             require(
@@ -137,7 +173,7 @@ class Project:
             )
         for source in sources:
             self._stock_of[source.offcut] = source.stock
-        self.steps.append(CutStep(saw, tuple(sources), pieces[0], name))
+        self.steps.append(CutStep(saw, tuple(sources), pieces[0], name, find_hold(held[0], cut, ways[0]) if saw.by_hand else None))
         return pieces[0], left[0] if isinstance(board, Board) else left
 
     @contextmanager
@@ -190,6 +226,7 @@ class Project:
         rotation: torch.Tensor | None = None,
     ) -> None:
         """Say where a part goes in the finished piece."""
+        _refuse_laps(board)
         new = {name: PlacedBoard(board, position, rotation)}
         mirror, repeat = self._mirror, self._repeat
         if repeat is not None:

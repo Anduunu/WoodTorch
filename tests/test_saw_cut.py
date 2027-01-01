@@ -47,7 +47,7 @@ def test_input_is_unchanged_and_history_is_recorded():
     assert piece.made_by is offcut.made_by
     assert piece.made_by.kind == "saw_cut"
     assert piece.made_by.inputs == (board,)
-    assert [p.item() for p in piece.made_by.params] == [600, 60, 0.5]
+    assert [p.item() for p in piece.made_by.params] == [600, 60, 0.5, 38]
     assert (piece.output_index, offcut.output_index) == (0, 1)
     assert piece.width is board.width
 
@@ -113,7 +113,7 @@ def test_every_saw_makes_the_same_cut():
     for by_machine, by_hand in zip(BandSaw(1).cut(board, 300, 60), TenonSaw(1).cut(board, 300, 60)):
         for name in ("length", "far_length", "volume"):
             torch.testing.assert_close(getattr(by_machine, name), getattr(by_hand, name))
-        assert [p.item() for p in by_machine.made_by.params] == [300, 60, 1]
+        assert [p.item() for p in by_machine.made_by.params] == [300, 60, 1, 38]
     assert board.length.item() == 2400 and board.made_by is None
 
 

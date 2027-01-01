@@ -5,6 +5,7 @@ calculations and never mean that a design is safe.
 """
 
 from woodtorch.connections.advice.advice import Advice
+from woodtorch.connections.advice.combine_glue import combine_glue
 from woodtorch.connections.advice.combine_glue_and_screws import combine_glue_and_screws
 from woodtorch.connections.advice.suitability import Suitability
 from woodtorch.connections.glue import Glue
@@ -21,5 +22,6 @@ __all__ = [
     "Joint",
     "Screw",
     "Suitability",
+    "combine_glue",
     "combine_glue_and_screws",
 ]

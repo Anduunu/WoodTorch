@@ -15,8 +15,8 @@ don't code, so keep the API explicit and predictable.
 
 ## Current state
 
-Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` and `BandSaw` (straight and
-angled through cuts, which `Saw` works out), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
+Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` and `BandSaw` (through cuts across,
+along or through the thickness of a board, described by a `Cut`, and ones that stop at a `depth`, which make half-laps), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
 touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
 and `save_instructions` (a picture-led booklet). `Room` and its shapes describe the
 space, and `clashes` finds boards that pass through it or each other. `build_project`
@@ -24,8 +24,11 @@ makes a project from plain data, and `edit_plan` changes part of that data. `mis
 says what a project needs that its toolbox lacks, and `Supplies` what someone needn't buy.
 `arrange` finds a place for everything in a workshop. The Studio is a first version of a page for
 beginners.
-The band saw can be kept in a workshop, but instructions can't explain it yet.
-Not started: screws that collide, fixing to walls, and CAD export. Update this section
+`Project` only takes cuts across a board through its top, measured from its start, until the others have
+instructions. The band saw can be kept in a workshop, but instructions can't explain it yet. Clamp checks don't work
+for wood that is pushed past a blade, so it first needs checks for fingers and push sticks: see the TODO in `find_hold`.
+`Project` also refuses boards with laps, because nothing explains how to cut one.
+Not started: half-laps in projects and instructions, a chisel, laps in the middle of a board, screws that collide, fixing to walls, and CAD export. Update this section
 as that changes.
 
 **Current milestone:** two shelves held by triangular frames, joined with screws
@@ -37,13 +40,30 @@ needs.
 - **Wood:** a species, such as pine or white oak, inheriting from `Wood`. Add a
   material property only when a feature uses it.
 - **Board:** a piece of wood with dimensions.
+- **Cutting part way:** a `Cut` with a `depth` stops, and leaves a slot. Where two meet, the block between them falls off and leaves a
+  lap. Every change to wood is made by a tool, so never add an operation that removes wood without one.
+- **Lap:** a block missing from one end of a board. The board keeps its whole sizes and lists its `laps`, so use
+  `PlacedBoard.solids` or `faces` for its real shape, never `corners`, which ignore laps. Draw it with `board_item`.
+- **Cutting a half-lap:** before planning or writing how one is cut, read [docs/half-laps.md](docs/half-laps.md). It lists
+  the ways in order of priority, with what each needs and its sources. Every way ends with a chisel.
 - **Tool:** performs an operation on boards. It has real dimensions, such as a
   saw's kerf (the width of the cut).
-- **Band saw:** always has a fence and every cut uses it, so cuts are parallel to an end of the board and within
-  the fence's reach.
+- **Cut:** where a cut goes in the wood: the face the saw goes into, the face it is measured from, how
+  far, and how deep if it stops part way. The kerf comes out of its `waste` side. It never says how the wood is held, because the instructions choose that.
+- **Saw:** each kind of saw is its own class, and says in `advice` which cuts it suits: good, hard or impossible.
+  It refuses only the impossible, using sizes that can be measured. `Saw`, in `tools/saws`, does the rest for them all.
+  When several can make a cut, `rank_saws` puts them in order: first by that advice, then by `convenience`, which scores
+  each direction of cut from 1 to 3. Every new saw needs both, and `Saw` refuses a class without the scores. A project given several saws uses the easiest.
+- **Band saw:** always has a fence and every cut uses it, so cuts are parallel to an end, edge or face of the board
+  and within the fence's reach.
+- **Holding:** wood must be held in two places for every cut with a hand saw, on the same side of the line and clear of
+  the saw. `holding` finds where, with the same clamp rules as gluing. `Project.cut` refuses wood that nothing can
+  hold. The two pegs in a folding workbench's jaws count as both places. Machines have `by_hand = False`, because the
+  wood moves. The one exception is a cut into the end of a board, which stands in a folding bench's jaws.
 - **Connection:** joins boards. Start with screws and wood glue only. Suitability
   depends on the grain of the surfaces being joined: glue is strong between
-  long-grain surfaces and weak on end grain. Everything glued must be clamped until a screw
+  long-grain surfaces and weak on end grain. Where several faces touch, `Glue.join_all` glues them all and
+  `combine_glue` lets the best pair decide. Everything glued must be clamped until a screw
   or dry glue holds it, so `join` refuses glue where no clamp can reach (`clamping`).
 
 - **Project:** the list of cuts and joins. `build_order` moves each cut to just
@@ -252,6 +272,18 @@ Keep the tests quick, because they must run on slow computers. Drawing is the sl
 - Setup and the test command are in [README.md](README.md). Dependencies are
   declared in `pyproject.toml`.
 - Ask before adding a runtime dependency.
+- [docs/operations.md](docs/operations.md) shows each primitive operation: its code, pictures and the data
+  before and after. It is made by `scripts/make_operations_sheet.py`, so change that and run it, never the sheet.
+  - **Add to it** whenever there is a new operation, or a new situation for an existing one, such as another
+    kind of cut, joint or board shape. Give each its code, pictures, data and limits, in a `fold` of its own. Only show
+    cuts that can really be made, held on a bench as `first_hold` says, or against the
+    fence for a machine.
+  - **Planned:** filtering it by tool and by kind of cut, because it is getting long. There is a TODO in the script.
+  - **Review it** whenever you change `board`, `operation.py`, `placement`, `connections` or a tool that works
+    on wood, such as `tools/tenon_saw.py`. Read the words and look at the pictures, including what it says
+    can't be done yet. The test only notices when the numbers or words differ from what the script gives.
+  - **Do the same for [docs/gradients.md](docs/gradients.md)**, made by `scripts/make_gradients_sheet.py`. It says
+    which results have gradients, what they are and where they mislead.
 - Record design decisions in [docs/decisions.md](docs/decisions.md): what, why and
   what was left out. Keep each to a few lines.
 - Mark planned features as planned in the docs.

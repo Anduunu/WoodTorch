@@ -3,16 +3,76 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## L-shaped boards are a board with laps (2027-01-01)
+
+- **Decision:** a `Board` keeps its five numbers, and `laps` lists the blocks missing from its ends. A `Cut` with a `depth`
+  leaves a slot, and the block falls off where two slots meet. The cuts must meet exactly, or they are refused.
+  Faces beside a lap are in two parts, so every face still has four sides.
+- **Why:** most boards are plain, and nothing changes for them. For a short time, `cut_lap` removed the block in one
+  go, because every way of cutting one leaves the same shape. But no tool did it, so it skipped the saw's limits, its kerf
+  and the real steps, which instructions need. Other ways to cut one are in [half-laps.md](half-laps.md).
+- **One kind of cut:** stopping part way is not another operation, only a `Cut` with a `depth`. Everything that
+  takes a `Cut`, such as `advice`, `rank_saws` and `find_hold`, then needs nothing extra.
+- **Holding:** for the cheek, a board stands in a folding bench's jaws, which is an exception to holding wood in two
+  places. It is refused if over 4 times its thickness sticks out, because it would wobble. That and the 10 mm gap above
+  the jaws are our guesses.
+- **Glue:** every pair of faces that touches is glued, with a `Joint` for each. The best pair decides the rating, so a
+  half-lap's end-grain shoulders don't make its cheeks look weak.
+- **Left out:** chisels, which finish a lap without changing its shape and come later, laps in the middle of a board or in a sloping end, sawing through a board that has laps, how big each
+  glued face is, and anything in projects, instructions or the Studio, which refuse laps.
+
+## Saws are ranked by how convenient they are (2026-12-31)
+
+- **Decision:** each saw scores each direction of cut in `convenience`: 3 for what it is made for, 2 for what it does well
+  and 1 for what another saw would do more easily. `rank_saws` orders saws by their advice first, then by this score, then
+  by the order given. `Project.cut` takes one saw or several.
+- **Why:** two saws can both suit a cut, but one is easier. A band saw is best along a board, and a tenon saw is easier
+  across a long one, which is awkward to slide sideways. Scores on each saw mean that a new one, such as a mitre
+  saw, needs no changes elsewhere. `Saw` refuses a class without them, so none can be forgotten.
+- **Left out:** ranking by the size of the wood or how many pieces there are, and choosing between saws in the Studio. That
+  needs instructions for the band saw first.
+
+## Wood is held in two places for every cut (2026-12-31)
+
+- **Decision:** `holding` finds a bench and two places to hold the wood, on the same side of the line and clear of the
+  saw. The same answer is used to refuse a cut, to say which clamps are missing and to draw the instructions. Two pegs
+  in a folding workbench's jaws count as both places, and a table needs two clamps.
+- **Why:** one place lets the wood turn. Before this, a project accepted a 45 mm board cut at 40, and drew it on a table
+  with no clamps. A cut right through from an end is refused by the same rule, because nothing is left to hold.
+- **What changes:** the longer side of each cut must be at least 85 mm with F-clamps, or 189 mm in the jaws. Someone with
+  a table and one clamp is now asked for a second.
+- **Left out:** tools that the wood is moved through, such as the band saw, which need other checks. Instructions
+  refuse them for now. Also standing a board up for a cut that stops.
+
+## Each saw says which cuts it suits (2026-12-31)
+
+- **Decision:** `TenonSaw.advice` rates a cut good, hard or impossible. `max_depth`, 70 mm, is the blade below its stiff
+  back, and deeper cuts are refused. `max_along_grain`, half the blade's length, is a rule of thumb, and longer cuts are
+  only called hard. Cuts across the grain have no greatest distance.
+- **Why:** the same cut can be easy with one saw and hopeless with another. One limit would either refuse slow cuts or
+  allow ones that can't be made. This also means that wood over 70 mm thick is now refused.
+- **Left out:** other saws. A bandsaw or table saw will be a class of its own, because how it is used, held and kept safe
+  differs too, and shares the `Saw` base class. Also choosing between saws, sawing from both sides, and
+  entering these sizes in the Studio.
+
+## One kind of cut, described by faces (2026-12-31)
+
+- **Decision:** a `Cut` names the face that the saw goes into and the face to measure from. It can go across a board,
+  along it or through its thickness. `saw.cut(board, at=350)` still works. The faces are recorded with the cut.
+- **Why:** half-laps need two directions of cut. Names of faces are easier to get right than turning the board
+  or giving a plane, and one description covers every direction.
+- **Left out:** cuts that stop partway, which come next, and tilted cuts, which are hard to do by hand. Also
+  instructions for the new directions, so a `Project` refuses them for now.
+
 ## Saws share a base class, and there is a band saw (2026-12-31)
 
 - **Decision:** `Saw` has the kerf and works out the cut. `TenonSaw` and `BandSaw` inherit from it. A band saw
-  always has a fence and always uses it, so it refuses cuts that aren't parallel to an end of the board, or are
+  always has a fence and always uses it, so it refuses cuts that aren't parallel to a side of the board, or are
   further from it than the fence reaches. The Studio draws it in the workshop, but never chooses it for a design.
 - **Why:** two saws now share real code. With a band saw the wood moves and the blade doesn't, so the steps for
   a hand saw would be wrong and unsafe. Assuming a fence keeps cuts
   straight and pieces the same length, without asking what each person has.
-- **Left out:** a guide for band saws, choosing a saw for each cut, cutting without a fence, such as curves, and
-  cutting along the grain.
+- **Left out:** a guide for band saws, choosing a saw for each cut, and cutting without a fence, such as curves.
 
 ## One class or function in each file (2026-12-31)
 

@@ -1,1 +1,1 @@
-"""Saws, which all cut straight through a board."""
+"""Every kind of saw."""

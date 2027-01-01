@@ -15,10 +15,11 @@ if TYPE_CHECKING:
 class Operation:
     """One step of work, stored as plain data.
 
-    ``params`` has a fixed order for each ``kind``, documented by the tool that
-    creates it.
+    ``params`` and ``faces``, which are names of faces on the inputs, have a fixed order for
+    each ``kind``, documented by whatever creates it.
     """
 
     kind: str
     inputs: tuple[Board, ...]
     params: tuple[Tensor, ...]
+    faces: tuple[str, ...] = ()

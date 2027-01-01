@@ -11,6 +11,7 @@ class Workbench(Tool):
     top_length: float
     top_width: float
     top_thickness: float
+    jaws_open: float = 0.0  # How far its jaws open, to stand wood in. 0 means that it has none.
     kept = "floor"
     max_work_height = 400.0  # Anything taller is awkward to reach on a bench.
     sizes = {
@@ -30,6 +31,13 @@ class Workbench(Tool):
     def grips(self, width: float) -> bool:
         """Whether the bench itself can hold a board of this width, without clamps."""
         return False
+
+    def pegs(self, held: float) -> tuple[float, float] | None:
+        """How far two pegs are from the end of the bench, so that both grip wood lying over this much of it.
+
+        ``None`` if there is too little wood for two, or the bench has no pegs.
+        """
+        return None
 
     def fits(self, length: float, width: float, height: float) -> bool:
         """Whether an assembly can be worked on here, rather than on the floor.

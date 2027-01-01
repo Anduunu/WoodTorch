@@ -184,13 +184,6 @@ def test_a_very_small_clamp_is_not_enough_either():
     assert missing.tools == tuple(clamp.name for clamp in CLAMPS) and "no clamp that you have can reach" in str(missing)
 
 
-def test_wood_is_held_on_a_bench_by_a_clamp_that_opens_wide_enough():
-    small, big = Clamp(), QuickClamp(opens=300)
-    box = Toolbox(clamp=small, other_clamps=(big,))
-    assert box.clamp_for(140) is small and box.clamp_for(141) is big
-    assert box.clamp_for(900) is small and Toolbox(clamp=None).clamp_for(50) is None
-
-
 def test_a_quick_clamp_is_named_after_its_size():
     assert QuickClamp(opens=600).name == "600 mm quick-release clamp"
     with pytest.raises(ValueError, match="widest opening must be more than zero"):
@@ -253,13 +246,6 @@ def test_glue_alone_needs_a_clamp_for_each_joint():
     (missing,) = missing_tools(shelf_on_cleats(Clamp(count=1), screws=False))
     assert str(missing).startswith("This needs another F-clamp, 300 mm") and "two joints have to be held at once" in str(missing)
     assert not missing_tools(shelf_on_cleats(Clamp(count=1), QuickClamp(opens=300, count=1), screws=False))
-
-
-def test_wood_is_held_on_a_table_by_no_more_clamps_than_there_are():
-    def most(count):
-        return max(len(card.clamps) for _, card in make_cards(shelf_on_cleats(Clamp(count=count), bench=Table()))[:-1])
-
-    assert (most(1), most(2), most(3)) == (1, 2, 2)
 
 
 @pytest.mark.parametrize("count", [0, -1, 1.5])
