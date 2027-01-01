@@ -6,6 +6,7 @@ from html import escape
 import torch
 
 from woodtorch.guides import Workshop, make_cards, board_item, piece_item, tool_key
+from woodtorch.instructions._disclaimer import _disclaimer
 from woodtorch.instructions._pictures import _Pictures
 from woodtorch.instructions._plan import _plan
 from woodtorch.instructions._size import _size
@@ -123,11 +124,9 @@ def instructions_html(
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f"<title>{name}</title><style>{_styles()}</style></head><body><!--icons--><h1>{name}</h1>"
         f'<p class="about">{width:.0f} mm wide, {depth:.0f} mm deep and {height:.0f} mm high</p>'
-        f"{_plan(pictures, project, shop, cards)}"
+        f"{_plan(pictures, project, shop, cards)}{_disclaimer()}"
         '<p class="menu"><a class="start" href="#step-1">Start building</a>'
         '<a href="#prepare">What you need</a><a href="#pieces">All the pieces</a></p>'
-        '<p class="caution">WoodTorch does not check whether this design is strong or stable '
-        "enough. Ask someone experienced before relying on it.</p>"
         '<div class="panel" id="prepare" tabindex="-1">'
         "<h2>How to use this booklet</h2><p>Do the steps in order, and finish each check before "
         "moving on. In every picture, the <b>bright wood</b> is what you are working on. "
