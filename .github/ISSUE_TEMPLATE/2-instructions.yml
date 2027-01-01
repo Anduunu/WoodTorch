@@ -36,7 +36,7 @@ body:
     id: files
     attributes:
       label: The booklet or a photo
-      description: Only if you're happy for anyone to see it. GitHub doesn't take web pages, so print the booklet to a PDF or put it in a .zip file.
+      description: Only if you're happy for anyone to see it. This box doesn't take web pages, so print the booklet to a PDF or put it in a .zip file.
     validations:
       required: false
       accept: ".pdf,.zip,.png,.jpg,.jpeg,.webp"

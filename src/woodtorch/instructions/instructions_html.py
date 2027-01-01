@@ -124,7 +124,7 @@ def instructions_html(
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f"<title>{name}</title><style>{_styles()}</style></head><body><!--icons--><h1>{name}</h1>"
         f'<p class="about">{width:.0f} mm wide, {depth:.0f} mm deep and {height:.0f} mm high</p>'
-        f"{_plan(pictures, project, shop, cards)}{_disclaimer()}"
+        f"{_disclaimer()}{_plan(pictures, project, shop, cards)}"
         '<p class="menu"><a class="start" href="#step-1">Start building</a>'
         '<a href="#prepare">What you need</a><a href="#pieces">All the pieces</a></p>'
         '<div class="panel" id="prepare" tabindex="-1">'

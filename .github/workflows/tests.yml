@@ -1,4 +1,4 @@
-# Runs every test. Anyone can open a pull request, so this can only read the code and has no secrets.
+# Runs every test. A pull request can hold anyone's code, so this can only read and has no secrets.
 # Each action is pinned to one exact commit, because a tag can be moved to different code.
 name: Tests
 

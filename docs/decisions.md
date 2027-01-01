@@ -5,14 +5,14 @@ left out. Newest first.
 
 ## Every booklet has the same disclaimer (2027-01-01)
 
-- **Decision:** a short warning is on the opening screen, just above "Start building", and on the first printed page. It replaces a shorter one
-  that was only about strength. The words are in `instructions/_disclaimer.py`, for booklets made from Python and from the Studio.
+- **Decision:** a short warning is above the plan, on the opening screen and the first printed page. It replaces a shorter one that was only
+  about strength and was below the plan, where a phone or a big design hid it. The words are in `instructions/_disclaimer.py`, for booklets made from Python and from the Studio.
 - **Why:** anyone can now make a booklet, and nobody may have built that design before. People should know that before they pick up a saw.
 - **Left out:** a box to tick first, because people tick those without reading, and repeating it on every step.
 
 ## One maintainer, and issues before code (2027-01-01)
 
-- **Decision:** anyone can open an issue, but only people who are invited can open pull requests, for now. Security problems are reported
+- **Decision:** anyone can open an issue, but only people who are invited are asked for pull requests, for now. Security problems are reported
   privately, and only the newest release gets fixes.
 - **Why:** one person looks after WoodTorch, and checking code takes longer than writing it.
 - **Tests on GitHub:** they run on pull requests and on `main`, with no secrets and only permission to read. Actions are pinned to exact
