@@ -12,6 +12,7 @@ from woodtorch_studio.supplies.matched import Matched
 from woodtorch_studio.supplies.screws_name import screws_name
 from woodtorch_studio.supplies.wood_name import wood_name
 from woodtorch_studio.supplies.wood_what import wood_what
+from woodtorch_studio.supplies.woods_for import woods_for
 
 __all__ = [
     "CLOSE_ENOUGH",
@@ -24,4 +25,5 @@ __all__ = [
     "screws_name",
     "wood_name",
     "wood_what",
+    "woods_for",
 ]

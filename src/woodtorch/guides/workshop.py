@@ -20,7 +20,13 @@ class Workshop:
         ]
         self.pieces = {letter(i): step for i, step in enumerate(named)}
         self._letters = {step.piece: key for key, step in self.pieces.items()}
+        # Then the pieces that tasks make.
+        self.made = {letter(len(named) + i): piece for i, piece in enumerate(project.made.values())}
+        self._letters |= {piece.board: key for key, piece in self.made.items()}
+        self.kit = project.kit
         self._links: list[tuple[str, str]] = []
+        self.shapes: dict = {}  # Each kind of piece as it is drawn, and each picture, so that they are only made once.
+        self.scenes: dict = {}
 
     def letter_of(self, piece: Board) -> str:
         return self._letters[piece]

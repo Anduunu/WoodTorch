@@ -1,10 +1,14 @@
 from dataclasses import dataclass, field
 
+from woodtorch.tools.chisel import Chisel
 from woodtorch.tools.clamps.clamp import Clamp
 from woodtorch.tools.drill import Drill
+from woodtorch.tools.drill_bits import DrillBits
 from woodtorch.tools.glue_bottle import GlueBottle
+from woodtorch.tools.hammer import Hammer
 from woodtorch.tools.pencil import Pencil
 from woodtorch.tools.ruler import Ruler
+from woodtorch.tools.saws.mitre_saw import MitreSaw
 from woodtorch.tools.screwdriver import Screwdriver
 from woodtorch.tools.tape_measure import TapeMeasure
 from woodtorch.tools.try_square import TrySquare
@@ -22,6 +26,8 @@ class Toolbox:
     If you have more than one bench, put the rest in ``other_benches``. Each step uses the
     first that suits it, starting with ``bench``, and long or wide work goes across two.
     In the same way, ``other_clamps`` has any more kinds of clamp.
+
+    Few designs need the tools that start as ``None``.
     """
 
     bench: Workbench | None = field(default_factory=FoldingWorkbench)
@@ -33,6 +39,10 @@ class Toolbox:
     drill: Drill | None = field(default_factory=Drill)
     screwdriver: Screwdriver | None = field(default_factory=Screwdriver)
     glue: GlueBottle | None = field(default_factory=GlueBottle)
+    mitre_saw: MitreSaw | None = None
+    chisel: Chisel | None = None
+    bits: DrillBits | None = None
+    hammer: Hammer | None = None
     other_benches: tuple[Workbench, ...] = ()
     other_clamps: tuple[Clamp, ...] = ()
 

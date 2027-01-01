@@ -351,9 +351,10 @@ export class Sketch {
     let points = [], owners = [], colours = [], board = null;
     if (wood) {
       const c = item.corners;
-      QUADS.forEach((quad, face) => {
+      // Wood with a notch is several solids, which look like one.
+      for (const solid of item.solids || [c]) QUADS.forEach((quad, face) => {
         for (const i of [0, 1, 2, 0, 2, 3]) {
-          points.push(...c[quad[i]]);
+          points.push(...solid[quad[i]]);
           owners.push(body);
           colours.push(...(face > 3 ? WOOD_END : WOOD));
         }

@@ -24,7 +24,8 @@ def _way_out(room: Room, parts: Mapping[str, PlacedBoard], names: list[str], oth
     far = 0.0
     for name in names:
         board = board_solid(parts[name])
-        hit = overlap(Solid(board.corners.unsqueeze(-3), board.faces, board.edges), wall) > CLASH_TOLERANCE
+        solids = parts[name].solids  # Each of them against each piece of the wall.
+        hit = overlap(Solid(solids.unsqueeze(-3), board.faces, board.edges), wall).amax(0) > CLASH_TOLERANCE
         front = wall.corners[..., axis].amin(-1)[hit]
-        far = max(far, (board.corners[..., axis].max() - front.min()).item())
+        far = max(far, (solids[..., axis].max() - front.min()).item())
     return f"The wood goes into the {other}. Move it {way} by {_mm(far)}, or carve a space in the wall for it."

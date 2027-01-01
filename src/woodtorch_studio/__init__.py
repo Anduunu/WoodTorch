@@ -2,4 +2,6 @@
 
 from pathlib import Path
 
-EXAMPLE = Path(__file__).with_name("example.json")
+# Designs that anyone can load. They are shipped with WoodTorch, so personal ones don't belong here.
+EXAMPLE_DESIGNS = tuple(sorted(Path(__file__).with_name("example_designs").glob("*.json")))
+EXAMPLE = Path(__file__).with_name("example_designs") / "triangular_shelves.json"  # Also shown to AIs.

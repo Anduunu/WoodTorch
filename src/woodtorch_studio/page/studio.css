@@ -48,6 +48,9 @@ button.main:hover:enabled{background:#a3210f}
 .field span{flex:1;overflow-wrap:anywhere}
 .field input{width:78px;text-align:right}
 .field i{font-style:normal;color:var(--soft);width:24px}
+.choose{display:block;margin-top:9px;font-size:14px}
+.choose select{display:block;width:100%;margin-top:3px}
+.details .note{font-size:13px;margin-top:10px}
 input,select,textarea{font:inherit;color:inherit;background:#fff;border:1px solid var(--edge);border-radius:7px;padding:4px 7px}
 .details>input{width:calc(100% - 36px);font:600 24px/1.1 var(--hand);border-color:transparent;background:transparent;padding:0 4px}
 .details>input:hover,.details>input:focus{border-color:var(--edge);background:#fff}
@@ -121,10 +124,11 @@ input,select,textarea{font:inherit;color:inherit;background:#fff;border:1px soli
 .tool .needed{color:#a3210f;font-weight:700}
 .tool .own{display:flex;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
 .tool .plain{border-color:transparent;background:none;text-decoration:underline;color:var(--soft);padding:4px 2px}
-#saved-in{overflow-wrap:anywhere}
+#saved-in,#designs-box .tips{overflow-wrap:anywhere}
 .picker{width:min(1060px,94vw);height:min(820px,92vh);overflow:hidden}
 .picker[open]{display:flex;flex-direction:column}
 .shelves{flex:1;min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr);gap:18px;margin-top:6px}
+.shelves.one{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 .shelves nav{display:flex;flex-direction:column;gap:4px;overflow:auto;padding:3px}
 .shelves nav button{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;border-color:transparent;background:none}
 .shelves nav button:hover{background:var(--shade)}

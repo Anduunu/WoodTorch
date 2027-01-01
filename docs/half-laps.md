@@ -2,9 +2,9 @@
 
 Guidance for anyone, human or AI, who is planning how a half-lap gets cut.
 
-**What works today:** the saw cuts in ways 2 and 3, using a `Cut` with a `depth`. See
-[operations.md](operations.md#cut). **Planned:** chisels, way 1, and instructions for any of them. Until there is a
-chisel, WoodTorch leaves out the finishing, which doesn't change the shape.
+**What works today:** the saw cuts in ways 2 to 4, using a `Cut` with a `depth`. See
+[operations.md](operations.md#cut). Instructions explain only way 4, with the `SawNotch` job. **Planned:** way 1, and
+instructions for the others. Ways 2 and 3 still leave out the chisel, which doesn't change the shape.
 
 A half-lap removes a block from each board, usually half the thickness, so that the two fit together flush.
 
@@ -14,7 +14,8 @@ A half-lap removes a block from each board, usually half the thickness, so that 
 ## The rule
 
 **Cut the shoulder first, and always finish with a chisel.** The ways below only differ in how most of the waste comes
-out. None leaves a cheek flat enough by itself.
+out. None leaves a cheek flat enough by itself. The one exception is a small notch sawn in way 4, for someone without a
+chisel: its cheek is only as wide as the board is thick, so 80 grit paper round a square offcut flattens it.
 
 ## Priorities
 
@@ -26,6 +27,7 @@ the other instead, or choose another joint.
 | 1 | **Cross cuts, then chisel** | Any size of wood, including timber framing. This is the usual choice. | A tenon saw, a chisel, a mallet, and a bench with two places to hold the wood |
 | 2 | **Saw down the cheek, then chisel** | Small wood that can stand upright, such as a 1x2, with a lap of 70 mm or less | A tenon saw, a chisel, and a bench with jaws |
 | 3 | **Band saw, then chisel** | Someone has a band saw. It would be the easiest way. WoodTorch can work out the cuts, but **don't put it in instructions yet**. | A band saw, a chisel, and checks for fingers and push sticks, which aren't written |
+| 4 | **Saw both cuts lying down** | A notch in an *edge* of thin wood, such as where a 1x2 hooks over a rail. Use it before way 2 there. | A tenon saw, a bench with two places to hold the wood, and a chisel or 80 grit paper |
 
 ### 1. Cross cuts, then chisel
 
@@ -55,12 +57,21 @@ It comes first because the board never has to stand up, so nothing wobbles, and 
 The board stands on its edge, and the fence keeps both cuts straight. But hands push the wood, so clamp checks don't apply. See the TODO in
 `src/woodtorch/holding/find_hold.py` for what must be checked first.
 
+### 4. Saw both cuts lying down
+
+1. Hold the board on its other edge and saw the shoulder down to the depth line.
+2. Lay it on its side and saw in from the end, along the depth line, until the block drops off.
+3. Slice off any ridge with a chisel. Without one, use the tip of the saw in the corner, then abrasive paper.
+
+The second cut goes down through the thickness of the wood, so the board never has to stand up. That is why it suits
+thin wood notched in an edge, and not a lap in a wide face.
+
 ## What to add to WoodTorch
 
-- A chisel and a mallet, as tools with CAD models. Clearing waste with a chisel also allows longer laps, and laps in
+- A mallet, and clearing waste with the chisel. Clearing waste with a chisel also allows longer laps, and laps in
   the middle of a board.
 - This list in code. `rank_saws` already does the same for saws: what suits the cut first, then what is easiest.
-- A guide for the first way. Add the others later.
+- A job for the first way, as another technique beside way 4. Add the others later.
 
 ## References
 
@@ -91,4 +102,4 @@ Read on 2027-01-01. Each says only what is written beside it.
   A forum post that starts with the wood just above the jaws to reduce vibration.
 
 **Not from a source:** that cross cuts suit timber framing, and that every lap is finished with a chisel, came from this
-project's owner. The sources agree about the chisel. We found nothing about standing wood up in a folding workbench.
+project's owner. So did way 4 and its abrasive paper, from instructions that they had already written. The sources agree about the chisel. We found nothing about standing wood up in a folding workbench.

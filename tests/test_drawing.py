@@ -8,7 +8,7 @@ from woodtorch import Tool, tools
 from woodtorch.cad import load_model, triangles_are_current
 from woodtorch.guides import GUIDES, Guide
 from woodtorch.mesh import block, vector
-from woodtorch.project import CutStep, JoinStep
+from woodtorch.project import CutStep, JoinStep, Task
 from woodtorch.instructions._caption import _caption
 from woodtorch.render import Camera, Item, Measure, paint
 
@@ -92,7 +92,7 @@ def test_measurements_in_captions_are_in_plain_type():
 
 
 def test_every_operation_has_a_guide():
-    assert set(GUIDES) == {CutStep, JoinStep}
+    assert set(GUIDES) == {CutStep, JoinStep, Task}
 
 
 def test_a_guide_must_prepare_and_perform():

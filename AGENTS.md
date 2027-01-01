@@ -20,15 +20,16 @@ along or through the thickness of a board, described by a `Cut`, and ones that s
 touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
 and `save_instructions` (a picture-led booklet). `Room` and its shapes describe the
 space, and `clashes` finds boards that pass through it or each other. `build_project`
-makes a project from plain data, and `edit_plan` changes part of that data. `missing_tools`
+makes a project from plain data, and `edit_plan` changes part of that data. `plan_text` and `read_plan` save and load it as a file. `missing_tools`
 says what a project needs that its toolbox lacks, and `Supplies` what someone needn't buy.
 `arrange` finds a place for everything in a workshop. The Studio is a first version of a page for
-beginners.
+beginners. `find_designs` finds whole designs in other packages, which are made to measure from a few sizes, with instructions made of jobs that suit the
+reader's tools.
 `Project` only takes cuts across a board through its top, measured from its start, until the others have
 instructions. The band saw can be kept in a workshop, but instructions can't explain it yet. Clamp checks don't work
 for wood that is pushed past a blade, so it first needs checks for fingers and push sticks: see the TODO in `find_hold`.
-`Project` also refuses boards with laps, because nothing explains how to cut one.
-Not started: half-laps in projects and instructions, a chisel, laps in the middle of a board, screws that collide, fixing to walls, and CAD export. Update this section
+`Project` also refuses boards with laps, unless they are pieces that its tasks make, because nothing else explains how to cut one.
+Not started: half-laps between plain cuts and joins, laps in the middle of a board, screws that collide, fixing to walls, and CAD export. Update this section
 as that changes.
 
 **Current milestone:** two shelves held by triangular frames, joined with screws
@@ -45,7 +46,7 @@ needs.
 - **Lap:** a block missing from one end of a board. The board keeps its whole sizes and lists its `laps`, so use
   `PlacedBoard.solids` or `faces` for its real shape, never `corners`, which ignore laps. Draw it with `board_item`.
 - **Cutting a half-lap:** before planning or writing how one is cut, read [docs/half-laps.md](docs/half-laps.md). It lists
-  the ways in order of priority, with what each needs and its sources. Every way ends with a chisel.
+  the ways in order of priority, with what each needs and its sources. Every way ends with a chisel, or abrasive paper for a small notch.
 - **Tool:** performs an operation on boards. It has real dimensions, such as a
   saw's kerf (the width of the cut).
 - **Cut:** where a cut goes in the wood: the face the saw goes into, the face it is measured from, how
@@ -68,6 +69,18 @@ needs.
 
 - **Project:** the list of cuts and joins. `build_order` moves each cut to just
   before its piece is needed. Matching pieces are one cut, so they are all cut together.
+- **Job:** what must result, such as a notch or a hole, without naming a tool. Its `techniques` are the ways to do it, best
+  first, and `choose` takes the first that the reader's `Kit` can do. Tools change the method, never a size. To add a tool, give the jobs
+  it suits another technique. To add an operation, add a job in `jobs`, in general and never for one design.
+- **Task:** a step made of jobs, recorded with `Project.do`. `Project.make` records each kind of piece that they make. Tasks stay in the order that they are
+  written. Use them when order and trying things matter, and `cut` and `join` otherwise.
+- **Cutting list:** `plan_cuts` works out which length each piece comes from, one section at a time, using offcuts first. `cutting_task` makes the step.
+- **Design:** a whole project worked out from a few sizes. A plan may name one from `find_designs` instead of listing parts.
+  Its `choices` say what a person can choose, and `work_out` gives their limits without building it, so it must stay quick. `resize` changes one thing
+  and keeps the rest. What is only worth knowing about a size goes in `notes`. Refuse only what can't be made.
+- **Designs live in other packages:** each has a package of its own, outside this repo, because some are private or for sale. This repo is public,
+  so never put one here, or name one in its code, tests or docs. What a design needs that others could use belongs here, such as a job, `Frame` or
+  `Fixing`. Test it with `examples/made_to_measure.py`. Renaming a design, or changing its sizes, breaks saved work that `renew_plan` can't put right.
 - **Toolbox:** the tools someone has. `None` means that they don't have one. Instructions may
   only use what is in it.
 - **Workbench:** a tool like any other. It decides where work is done and how it is
@@ -82,6 +95,8 @@ needs.
 - **Room:** one corner of a room, with thick walls that a `Space`, such as an alcove, can
   be cut into. `Box`, `Cylinder` and `Slope` are things in the way.
 - **Plan:** a project as JSON-friendly data. Numbers may be formulas of named sizes.
+- **Saved design:** a file with only a plan in it. It never says which tools, room or workshop to use, because those belong to
+  whoever opens it. A `Project` can't be turned back into a plan yet.
 
 ## Studio
 
@@ -105,7 +120,16 @@ tools. Its tests are in `tests/studio`.
   `studio.js` works out the same places while something is dragged. Change both together.
 - Every place is saved, so that nothing moves unless the person moves it. Moving things must
   never change the instructions.
+- "Load design" lists "Example designs", which are plans in `example_designs`, and "Personal designs", which are in the
+  `personal_designs` folder beside the person's work. Keep those names alike. The examples are shipped to everyone, so never put
+  personal designs there, and never save to it. Each new example must have no problems, advice or tips. `keep_design` adds to the list,
+  and `save_design` is different: AIs use it to change the design in the room.
+- "Made to measure", in "Load design", lists `find_designs`, and is hidden if there are none. The page makes the controls and red dots from `measured`, in `workspace/_choices.py`, which comes from the design's
+  `choices`, so never write a page for one design. Its key starts with "measure/", and it starts with wood from their workshop if any suits.
+- `open_design` and `design_file` open and save a design as a file. A loaded or opened design stands against the back wall, because
+  a plan doesn't say where it goes. Only the person can load one, because it replaces their design.
 - Wood, screws and clamps say how many the person has (`have`). For wood and screws, 0 means that they can buy it, and it is drawn dotted.
+- Nobody starts with the tools for jobs in `EXTRA`, such as a hammer, because few designs need them.
 - Tools for jobs in `NOT_USED_YET`, such as the band saw, are drawn in the workshop but are never chosen for a
   design, because no guide explains them yet.
 - If a design needs something that isn't in the workshop, the page asks with a card. This is worked
@@ -142,8 +166,8 @@ These are where WoodTorch should shine. Think of LEGO booklets: lots of pictures
 few words, one small action at a time.
 
 - Every operation has a `Guide` in `guides`, which always goes: get, prepare,
-  perform, repeat, check. New operations need their own guide, or a `Method` for a
-  new way of joining. Don't write steps by hand.
+  perform, repeat, check. New operations need their own guide, a `Method` for a
+  new way of joining, or a `Job`, which `TaskGuide` explains. Don't write steps by hand.
 - `kept` says where a tool goes in a workshop: on the "wall", on "top" of a workbench or on
   the "floor". Machines go on the floor.
 - When a guide uses another tool, add it to the rules in `needs` too.
@@ -268,7 +292,7 @@ Keep the tests quick, because they must run on slow computers. Drawing is the sl
 - After changing drawings, open the page and look at it. Tests can't tell whether
   a drawing is clear.
 - `examples/shelves.py` shows every working feature but repeated rows, which are in
-  `examples/tall_shelves.py`. Keep them running, and extend them when a feature is added.
+  `examples/tall_shelves.py`, saved designs, which are in `examples/save_and_load.py`, and jobs and designs that are made to measure, which are in `examples/made_to_measure.py`. Keep them running, and extend them when a feature is added.
 - Setup and the test command are in [README.md](README.md). Dependencies are
   declared in `pyproject.toml`.
 - Ask before adding a runtime dependency.

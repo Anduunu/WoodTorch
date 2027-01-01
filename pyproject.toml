@@ -21,7 +21,7 @@ dev = ["pytest", "build123d"]
 
 [tool.setuptools.package-data]
 woodtorch = ["models/*", "fonts/*", "booklet.css"]
-woodtorch_studio = ["*.json", "*.md", "page/*"]
+woodtorch_studio = ["*.md", "page/*", "example_designs/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

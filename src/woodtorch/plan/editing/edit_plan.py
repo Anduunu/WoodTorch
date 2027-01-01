@@ -3,7 +3,9 @@ from __future__ import annotations
 import copy
 from collections.abc import Mapping, Sequence
 
+from woodtorch.designs import find_designs
 from woodtorch.plan.editing._merge_sizes import _merge_sizes
+from woodtorch.plan.editing._resize_design import _resize_design
 from woodtorch.plan.editing._which import _which
 from woodtorch.plan.editing.lists import PLAN_LISTS
 from woodtorch.plan.reading._entries import _entries
@@ -15,7 +17,7 @@ def edit_plan(
 ) -> dict:
     """A copy of a plan with some of it changed. ``build_project`` checks the result.
 
-    - ``sizes``: only the sizes to change or add. ``None`` removes one.
+    - ``sizes``: only the sizes to change or add. ``None`` removes one. If the plan names a design, see ``woodtorch.designs.resize``.
     - ``change``: each has ``list`` (such as "parts"), ``which`` and ``set``, the fields
       to change.
     - ``add``: each has ``list``, ``entry`` and optionally ``before``, as for ``which``.
@@ -30,7 +32,8 @@ def edit_plan(
     if mirror is not None:
         new["mirror"] = dict(mirror)
     if sizes is not None:
-        new["sizes"] = _merge_sizes(new.get("sizes", {}), sizes)
+        design = find_designs().get(str(new.get("design")))
+        new["sizes"] = _merge_sizes(new.get("sizes", {}), sizes) if design is None else _resize_design(design, new, sizes)
     lists = {kind: list(_entries(new, kind)) for kind in PLAN_LISTS}
     for one in change:
         index = _which(plan, one["list"], one["which"])

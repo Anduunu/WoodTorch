@@ -8,6 +8,7 @@ from woodtorch.guides import piece_item, shortened
 from woodtorch.instructions._pictures import _Pictures
 from woodtorch.instructions._size import _size
 from woodtorch.instructions._tool_icon import _tool_icon
+from woodtorch.jobs import SpreadGlue
 from woodtorch.needs import Supplies, screws_needed
 from woodtorch.project import Project
 
@@ -38,9 +39,13 @@ def _supply_tiles(pictures: _Pictures, project: Project, cards: list, shop_names
             f"<p>{diameter:g} &times; {length:g} mm</p></div>" if count else "" for count in (got, needed - got)
         ]
         have, buy = have + tiles[0], buy + tiles[1]
-    if any(c.glued for step in project.joins for c in step.connections):
+    if any(c.glued for step in project.joins for c in step.connections) or any(isinstance(job, SpreadGlue) for task in project.tasks for job in task.every_job):
         tile = f'<div class="tile">{_tool_icon(pictures, project.toolbox.glue)}<b>wood glue</b></div>'
         have, buy = (have, buy + tile) if supplies is None else (have + tile, buy)
+    buy += "".join(
+        f'<div class="tile"><b>{escape(supply.name)}</b><p>{escape(supply.amount)}</p>' + (f"<p><i>{escape(supply.note)}</i></p>" if supply.note else "") + "</div>"
+        for supply in project.supplies
+    )
     have = f'<h2 class="page">Take from your workshop</h2><div class="grid small">{have}</div>' if have else ""
     buy = f'<div class="grid small">{buy}</div>' if buy else "<p>Nothing. You have it all in your workshop.</p>"
     return f'{have}<h2 class="page">What to buy</h2>{buy}'

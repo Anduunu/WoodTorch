@@ -10,6 +10,7 @@ from woodtorch.needs.missing_tools import missing_tools
 from woodtorch.needs.number import number
 from woodtorch.needs.screws_needed import screws_needed
 from woodtorch.needs.supplies import Supplies
+from woodtorch.needs.tools_for_tasks import tools_for_tasks
 from woodtorch.needs.tools_needed import tools_needed
 from woodtorch.needs.uses_square import WIDEST_SQUARE_LINE, uses_square
 
@@ -20,6 +21,7 @@ __all__ = [
     "missing_tools",
     "number",
     "screws_needed",
+    "tools_for_tasks",
     "tools_needed",
     "uses_square",
 ]

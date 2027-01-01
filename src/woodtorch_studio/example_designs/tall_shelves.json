@@ -1,0 +1,47 @@
+{
+  "name": "Tall shelves",
+  "sizes": {
+    "width": 800,
+    "height": 1650,
+    "first_shelf_height": 150,
+    "shelf_spacing": 340,
+    "depth": 184,
+    "thickness": 19,
+    "batten": 38,
+    "batten_middle": "thickness + batten / 2",
+    "front_screw": 40,
+    "back_screw": "depth - 40"
+  },
+  "boards": [
+    {"name": "shelf board", "length": 2400, "width": "depth", "thickness": "thickness", "wood": "pine", "count": 4},
+    {"name": "batten", "length": 2400, "width": "batten", "thickness": "batten", "wood": "pine"}
+  ],
+  "cuts": [
+    {"board": "shelf board", "piece": "side", "length": "height", "times": 2},
+    {"board": "shelf board", "piece": "shelf", "length": "width - 2 * thickness", "times": 5},
+    {"board": "batten", "piece": "batten", "length": "depth", "times": 10}
+  ],
+  "mirror": {"side": "left", "other_side": "right", "axis": "x", "at": "width / 2"},
+  "parts": [
+    {"name": "left side", "piece": "side", "position": ["thickness", 0, 0], "turns": [["y", -90]], "mirrored": true},
+    {"name": "left batten 1", "piece": "batten", "position": ["thickness + batten", 0, "first_shelf_height - batten"], "turns": [["z", 90]], "mirrored": true, "repeat": {"times": 5, "by": [0, 0, "shelf_spacing"]}},
+    {"name": "shelf 1", "piece": "shelf", "position": ["thickness", 0, "first_shelf_height"], "repeat": {"times": 5, "by": [0, 0, "shelf_spacing"]}}
+  ],
+  "joins": [
+    {
+      "section": "Fix the battens to the sides", "a": "left side", "b": "left batten 1", "mirrored": true,
+      "glue": true, "screw": {"length": 45, "diameter": 4},
+      "at": [["thickness", "front_screw", "first_shelf_height - batten / 2"], ["thickness", "back_screw", "first_shelf_height - batten / 2"]],
+      "repeat": {"times": 5, "by": [0, 0, "shelf_spacing"]}
+    },
+    {
+      "section": "Add the shelves", "a": "shelf 1", "b": ["left batten 1", "right batten 1"],
+      "glue": true, "screw": {"length": 40, "diameter": 4},
+      "at": [
+        ["batten_middle", "front_screw", "first_shelf_height"], ["batten_middle", "back_screw", "first_shelf_height"],
+        ["width - batten_middle", "front_screw", "first_shelf_height"], ["width - batten_middle", "back_screw", "first_shelf_height"]
+      ],
+      "repeat": {"times": 5, "by": [0, 0, "shelf_spacing"]}
+    }
+  ]
+}

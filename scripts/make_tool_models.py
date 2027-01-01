@@ -283,9 +283,43 @@ def table():
     }
 
 
+def mitre_saw():
+    """The wood lies along x, in front of the fence. The blade crosses it at the origin."""
+    bed = rounded(box(-260, 260, -130, 45, -45, -8), 5) + box(-260, 260, -130, 45, -8, 0)
+    turntable = cylinder(95, -48, 0.4, 0, -40)
+    fence = box(-250, -45, 0, 14, 0, 48) + box(45, 250, 0, 14, 0, 48)
+    blade = box(-0.5, 0.5, -330, 230, 9, 42)
+    frame = rounded(box(-7, 7, -330, 230, 92, 108), 4) + box(-5, 5, -330, -318, 20, 95) + box(-5, 5, 218, 230, 20, 95)
+    posts = cylinder(6, 0, 150, 0, 150) + cylinder(6, 0, 150, 0, -160)
+    handle = rounded(box(-13, 13, -440, -330, 40, 130), 9) - rounded(box(-20, 20, -415, -352, 62, 108), 9)
+    return {
+        "bed": (bed, DARK), "turntable": (turntable, STEEL), "fence": (fence, STEEL), "arm blade": (blade, STEEL),
+        "arm frame": (frame, BLUE), "arm posts": (posts, STEEL), "arm handle": (handle, BLACK),
+    }
+
+
+def chisel():
+    blade = extrude(Plane.YZ * Polygon((0, 0), (0, 130), (4, 130), (4, 12), align=None), 9, both=True)
+    handle = rounded(Pos(0, 2, 145) * Cylinder(14, 120, align=UP), 6)
+    return {"blade": (blade, STEEL), "neck": (cylinder(5, 128, 146, 0, 2), STEEL), "handle": (handle, YELLOW)}
+
+
+def hammer():
+    head = cylinder(13, 0, 30) + cylinder(9, 30, 62) + box(-9, 9, -6, 6, 62, 112)
+    handle = rounded(box(-285, 0, -10, 10, 38, 56), 7)
+    return {"head": (head, STEEL), "handle": (handle, BEECH)}
+
+
+def drill_bits():
+    case = rounded(box(-70, 70, -18, 18, 0, 34), 4)
+    bits = [cylinder(0.8 + 0.6 * i, 34, 78 + 5 * i, -56 + 16 * i) for i in range(7)]
+    sink = Pos(56, 0, 76) * Cone(3, 9, 10, align=UP) + cylinder(3, 34, 76, 56)
+    return {"case": (case, RED), **{f"bit {i}": (bit, STEEL) for i, bit in enumerate(bits)}, "countersink": (sink, DARK)}
+
+
 ALL = (
     tenon_saw, band_saw, tape_measure, pencil, try_square, ruler, drill, screwdriver, glue_bottle, clamp,
-    quick_clamp, folding_workbench, table,
+    quick_clamp, folding_workbench, table, mitre_saw, chisel, hammer, drill_bits,
 )
 
 

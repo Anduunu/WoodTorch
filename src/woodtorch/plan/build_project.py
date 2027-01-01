@@ -8,6 +8,7 @@ import torch
 from woodtorch.board import Board
 from woodtorch.connections import Glue, Screw
 from woodtorch.placement import rotation
+from woodtorch.plan._build_design import _build_design
 from woodtorch.plan.formulas.evaluate import evaluate
 from woodtorch.plan.reading._entries import _entries
 from woodtorch.plan.reading._problems import _Problems
@@ -41,9 +42,14 @@ def build_project(plan: Mapping, *, toolbox: Toolbox | None = None, saw: Saw | N
     ``Project.repeated``. The part must have a name ending in " 1".
 
     Everything wrong with a list, such as ``joins``, is reported together.
+
+    A plan can instead name a whole design, as ``design``, from a package that is installed. It then has only ``name`` and
+    ``sizes``: see ``find_designs``.
     """
     if not isinstance(plan, Mapping):
         raise ValueError("A plan must be a set of named values")
+    if "design" in plan:
+        return _build_design(plan, toolbox, saw)
     sizes = plan_sizes(plan)
     with _Reader(plan, "The plan", sizes, PLAN_FIELDS) as whole:
         project = Project(whole.text("name"), toolbox)

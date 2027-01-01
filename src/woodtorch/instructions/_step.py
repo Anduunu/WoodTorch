@@ -20,7 +20,7 @@ def _step(pictures: _Pictures, count: int, total: int, card: Card, ending: str =
     get = f'<div class="get">{get}</div>' if get else ""
     actions = ""
     for action in card.actions:
-        picture = pictures.add(action.scene, 320, 250, f"{action.name}: {action.caption}")
+        picture = pictures.share(action.scene, 320, 250, f"{action.name}: {action.caption}")
         last = action is card.actions[-1]
         box = f'<input type="checkbox" aria-label="Step {count} done">' if last else ""
         actions += (
@@ -28,6 +28,9 @@ def _step(pictures: _Pictures, count: int, total: int, card: Card, ending: str =
             f'<span class="verb">{escape(action.name)}.</span>{_caption(action.caption)}</p></div>'
         )
     warning = f'<p class="warn">{escape(card.warning)}</p>' if card.warning else ""
+    table = "".join(f"<tr><th>{escape(name)}</th><td>{_caption(text)}</td></tr>" for name, text in card.table)
+    table = f'<table class="list">{table}</table>' if table else ""
+    closing = f'<p class="after">{escape(card.closing)}</p>' if card.closing else ""
     back = f'<a href="#step-{count - 1}">Back</a>' if count > 1 else ""
     onwards = f'<a href="#step-{count + 1}">Next</a>' if count < total else ""
     return (
@@ -35,6 +38,6 @@ def _step(pictures: _Pictures, count: int, total: int, card: Card, ending: str =
         f'<span class="count">{count}</span>'
         f'<h3>{escape(card.title)}</h3>{badge}<span class="where">{escape(card.place)} '
         f"&middot; step {count} of {total}</span></div>"
-        f'{get}{warning}<div class="grid">{actions}</div>{ending}'
+        f'{get}{warning}{table}<div class="grid">{actions}</div>{closing}{ending}'
         f'<div class="turn">{back}<a href="#plan">The plan</a>{onwards}</div></section>'
     )

@@ -14,6 +14,7 @@ from woodtorch.connections import Glue, Joint, Screw, combine_glue_and_screws
 from woodtorch.cuts import Cut
 from woodtorch.holding import find_hold, nowhere_to_hold, ways_to_hold
 from woodtorch.placement import PlacedBoard, contacts
+from woodtorch.jobs import Kit
 from woodtorch.project._refuse_laps import _refuse_laps
 from woodtorch.project.held_together import held_together
 from woodtorch.project.name_together import name_together
@@ -23,7 +24,10 @@ from woodtorch.project.steps.cut_step import CutStep
 from woodtorch.project.steps.join_step import JoinStep
 from woodtorch.project.steps.mirror import Mirror
 from woodtorch.project.steps.repeat import Repeat
+from woodtorch.project.steps.piece import Piece
 from woodtorch.project.steps.source import Source
+from woodtorch.project.steps.supply import Supply
+from woodtorch.project.steps.task import Task
 from woodtorch.tools import CLAMPS, Clamp, Saw, Toolbox, rank_saws
 
 
@@ -32,7 +36,8 @@ class Project:
 
     Record joins in the order you would do them. Cuts can be recorded at any time:
     ``build_order`` moves each one to just before its piece is needed. Matching pieces
-    recorded as one cut, with ``times``, are all cut together.
+    recorded as one cut, with ``times``, are all cut together. Tasks, which say in words what
+    must result, stay in the order that they are recorded.
 
     Seen from the front, x runs from left to right, y from front to back and z
     upwards.
@@ -43,7 +48,10 @@ class Project:
         self.toolbox = toolbox or Toolbox()
         self.stock: dict[str, Board] = {}
         self.parts: dict[str, PlacedBoard] = {}
-        self.steps: list[CutStep | JoinStep] = []
+        self.steps: list[CutStep | JoinStep | Task] = []
+        self.saw: Saw | None = None  # For tasks. Cuts say which saw they use.
+        self.made: dict[str, Piece] = {}
+        self.supplies: list[Supply] = []
         self._stock_of: dict[Board, str] = {}
         self._mirror: Mirror | None = None
         self._repeat: Repeat | None = None
@@ -176,6 +184,24 @@ class Project:
         self.steps.append(CutStep(saw, tuple(sources), pieces[0], name, find_hold(held[0], cut, ways[0]) if saw.by_hand else None))
         return pieces[0], left[0] if isinstance(board, Board) else left
 
+    def make(self, name: str, board: Board, count: int = 1) -> Board:
+        """Record a kind of piece that tasks make, and return it. Every one of them must then be placed.
+
+        It may have laps, because the tasks say how to cut them. ``check`` refuses a piece that no task makes.
+        """
+        if name in self.made:
+            raise ValueError(f"There is already a piece called {name!r}")
+        self.made[name] = Piece(name, board, count)
+        return board
+
+    def do(self, task: Task) -> None:
+        """Add a step that is described by what must result. See ``Task``."""
+        if any(task.name == one.name for one in self.tasks):
+            raise ValueError(f"There is already a task called {task.name!r}")
+        if self._mirror is not None or self._repeat is not None:
+            raise ValueError("A task can't be repeated or mirrored like a join. Say how many times to do it in the task")
+        self.steps.append(replace(task, section=self._section))
+
     @contextmanager
     def mirrored(
         self, side: str = "left", other_side: str = "right", *, axis: str = "x", at: Number
@@ -226,7 +252,8 @@ class Project:
         rotation: torch.Tensor | None = None,
     ) -> None:
         """Say where a part goes in the finished piece."""
-        _refuse_laps(board)
+        if not any(piece.board is board for piece in self.made.values()):
+            _refuse_laps(board)
         new = {name: PlacedBoard(board, position, rotation)}
         mirror, repeat = self._mirror, self._repeat
         if repeat is not None:
@@ -438,10 +465,19 @@ class Project:
         return [step for step in self.steps if isinstance(step, CutStep)]
 
     @property
+    def tasks(self) -> list[Task]:
+        return [step for step in self.steps if isinstance(step, Task)]
+
+    @property
+    def kit(self) -> Kit:
+        """The tools that tasks can use."""
+        return Kit(self.toolbox, self.saw)
+
+    @property
     def joins(self) -> list[JoinStep]:
         return [step for step in self.steps if isinstance(step, JoinStep)]
 
-    def build_order(self) -> list[tuple[str, CutStep | JoinStep]]:
+    def build_order(self) -> list[tuple[str, CutStep | JoinStep | Task]]:
         """Every step with its section, cutting each piece only when it is needed.
 
         Matching pieces are the exception: a cut is never split up, so needing one of
@@ -450,7 +486,7 @@ class Project:
         """
         cut_that_made = {step.piece: step for step in self.cuts}
         cut_that_left = {source.offcut: step for step in self.cuts for source in step.sources}
-        order: list[tuple[str, CutStep | JoinStep]] = []
+        order: list[tuple[str, CutStep | JoinStep | Task]] = []
         done: set[CutStep] = set()
 
         def need(cut: CutStep, section: str) -> None:
@@ -462,7 +498,11 @@ class Project:
             done.add(cut)
             order.append((section, cut))
 
-        for join in self.joins:
+        for join in self.steps:
+            if isinstance(join, Task):
+                order.append((join.section, join))
+            if not isinstance(join, JoinStep):
+                continue
             for connection in join.connections:
                 for name in (connection.a, connection.b):
                     board = self.parts[name].board
@@ -488,6 +528,7 @@ class Project:
                     "instructions longer. Make them with one cut, repeated, so that they are all cut at once."
                 )
         cut = {source.stock for step in self.cuts for source in step.sources}
+        cut |= {name for task in self.tasks for name in task.stock}
         spare = [name for name in self.stock if name not in cut]
         if spare and cut:
             tips.append(f"Nothing is cut from {name_together(spare)}, so there is no need to buy so much wood.")
@@ -502,6 +543,15 @@ class Project:
                 raise ValueError(f"{step.name!r} is cut {step.times} times but used {count} times")
         pieces = [step.piece for step in self.cuts]
         joined = {name for step in self.joins for c in step.connections for name in (c.a, c.b)}
+        makes = {name for task in self.tasks for name in task.makes}
+        for name, piece in self.made.items():
+            count = sum(board is piece.board for board in used)
+            if count != piece.count:
+                raise ValueError(f"{name!r} is made {piece.count} times but used {count} times")
+            if name not in makes:
+                raise ValueError(f"No task says how to make {name!r}")
+        pieces += [piece.board for piece in self.made.values()]
+        joined |= {name for task in self.tasks for name in task.adds}
         for name, part in self.parts.items():
             if not any(part.board is piece for piece in pieces):
                 raise ValueError(f"{name!r} was never cut from a board in this project")

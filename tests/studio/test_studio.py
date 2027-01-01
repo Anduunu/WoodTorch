@@ -11,8 +11,9 @@ from urllib.parse import quote
 import pytest
 import torch
 
-from woodtorch import build_project
-from woodtorch_studio import EXAMPLE, supplies, tool_shelf
+from woodtorch import Board, PlacedBoard, TenonSaw, build_project, plan_text
+from woodtorch.cuts import Cut
+from woodtorch_studio import EXAMPLE, EXAMPLE_DESIGNS, scene, supplies, tool_shelf
 from woodtorch_studio.assistants import Assistant, ClaudeCode, Reply
 from woodtorch_studio.assistants.claude_code import claude_code
 from woodtorch_studio.mcp import GUIDE
@@ -525,7 +526,7 @@ def test_a_different_bench_is_drawn_at_its_real_size(shelves):
     ({"kind": "tenon saw", "name": "Mine", "sizes": {"kerf": 0}}, "more than 0"),
     ({"kind": "pencil", "name": "Mine", "sizes": {"length": 5}}, "no field"),
     ({"kind": "pencil", "name": "pencil"}, "already a tool"),
-    ({"kind": "chisel", "name": "Mine"}, "one of"),
+    ({"kind": "lathe", "name": "Mine"}, "one of"),
     ({"kind": "pencil", "name": "Mine", "model": "../../secrets"}, "CAD model again"),
 ])
 def test_impossible_tools(workspace, arguments, message):
@@ -547,7 +548,7 @@ def take_out(workspace, *names):
 
 
 QUICK = ["300 mm quick-release clamp", "450 mm quick-release clamp"]
-EXTRA = ["band saw", *QUICK]  # What people don't start with.
+EXTRA = [kind for kind in tool_shelf.KINDS if kind in {"band saw", *QUICK, "drill-driver"} or tool_shelf.JOB_OF[kind] in tool_shelf.EXTRA]  # What people don't start with.
 
 
 def test_people_start_with_enough_for_any_design(workspace):
@@ -564,7 +565,7 @@ def test_every_tool_is_in_one_section(workspace):
 
 def test_clamps_of_every_kind_are_used(workspace):
     workspace.do("add_tool", {"kind": QUICK[1]})
-    assert workspace.view()["not_owned"] == EXTRA[:2]
+    assert workspace.view()["not_owned"] == [kind for kind in EXTRA if kind != QUICK[1]]
     workspace.do("add_tool", {"kind": QUICK[0]})
     # The shorter of two alike is easier to handle, so it is used first, in whichever order they are added.
     assert "for when '300 mm quick-release clamp' doesn't fit" in workspace.do("add_tool", {"kind": QUICK[0], "name": "Long one", "sizes": {"opens": 600}})
@@ -643,13 +644,14 @@ def test_common_screws_can_be_added(workspace):
 def test_a_design_needs_tools_from_the_workshop(shelves):
     take_out(shelves, "wood glue")
     view = shelves.view()
-    assert view["not_owned"] == [*EXTRA, "wood glue"]
+    not_owned = [kind for kind in tool_shelf.KINDS if kind in (*EXTRA, "wood glue")]
+    assert view["not_owned"] == not_owned
     (missing,) = view["missing"]
     assert missing["tools"] == ("wood glue",) and "with screws alone" in missing["text"]
     assert view["design"]["parts"]["lower shelf"]["letter"] == "E"  # It is still a finished design.
     said = shelves.do("describe")
     assert "MISSING TOOL: This needs some wood glue" in said and "There are no problems." not in said
-    assert f'"tools_they_do_not_have": {json.dumps([*EXTRA, "wood glue"])}' in said
+    assert f'"tools_they_do_not_have": {json.dumps(not_owned)}' in said
     with pytest.raises(ValueError, match="missing a tool. This needs some wood glue"):
         shelves.make_booklet()
     assert "There are no problems." in shelves.do("add_tool", {"kind": "wood glue"})
@@ -664,7 +666,7 @@ def test_an_empty_workshop_still_shows_the_design(workspace):
     assert ["tenon saw"] in [list(one["tools"]) for one in view["missing"]]
     workspace.do("undo")
     workspace.do("undo")
-    assert view["not_owned"][-1] == "wood glue" and "wood glue" not in workspace.view()["not_owned"]
+    assert "wood glue" in view["not_owned"] and "wood glue" not in workspace.view()["not_owned"]
 
 
 def test_two_benches_of_the_same_kind(shelves):
@@ -689,7 +691,7 @@ def test_tools_that_are_not_owned_can_still_be_drawn(workspace):
     take_out(workspace, "pencil")
     assert "<svg" in workspace.tool_picture("pencil")
     with pytest.raises(ValueError, match="no tool called"):
-        workspace.tool_picture("chisel")
+        workspace.tool_picture("lathe")
 
 
 def test_everything_in_the_workshop_can_be_drawn(server, workspace):
@@ -781,7 +783,7 @@ def test_the_workshop_is_saved_apart_from_the_design(tmp_path):
     assert "tools" not in json.loads((tmp_path / "work" / "workspace.json").read_text(encoding="utf-8"))
     # Another design uses the same workshop.
     view = Workspace(tmp_path / "other work", tmp_path / "workshop").view()
-    assert view["design"] is None and view["not_owned"] == ["band saw", "ruler", *QUICK]
+    assert view["design"] is None and view["not_owned"] == [kind for kind in tool_shelf.KINDS if kind in (*EXTRA, "ruler")]
     assert next(job["chosen"] for job in view["jobs"] if job["title"] == "Drilling") == "Old drill"
     assert Workspace(tmp_path / "work", tmp_path / "workshop").view()["design"]
 
@@ -1245,6 +1247,145 @@ def test_starting_again(shelves):
         shelves.do_for_ai("start_again")
 
 
+RACK = next(path for path in EXAMPLE_DESIGNS if path.stem == "shoe_rack").read_text(encoding="utf-8")
+
+
+def test_a_saved_design_is_opened_in_their_own_workshop(shelves, tmp_path):
+    saved = shelves.design_file
+    shelves.do("add_tool", {"kind": "tenon saw", "name": "My saw", "sizes": {"kerf": 1.2}})
+    shelves.do("choose_tool", {"name": "My saw"})
+    shelves.do("sketch_idea", {"name": "Taller", "boxes": [[0, 0, 0, 600, 250, 900]]})
+    shelves.do("say_no", {"what": shelves.view()["asks"][0]["what"]})
+    shelves.do("move_design", {"back": 700, "bottom": 300, "turn": 90})
+    before = shelves.view()
+    shelves.do("open_design", {"text": RACK})
+    after = shelves.view()
+    assert after["design"]["name"] == "Shoe rack" and not after["problems"] and not after["to_do"] and not after["missing"]
+    assert after["workshop"] == before["workshop"] and after["room"] == before["room"]
+    assert after["ideas"] == [] and len(after["asks"]) == 4  # Two sizes of wood and two of screws.
+    assert after["design"]["low"][2] == pytest.approx(0) and after["design"]["high"][1] == pytest.approx(after["room"]["depth"])
+    assert shelves._built.project.cuts[0].saw.label == "My saw"
+    assert Workspace(tmp_path).view()["design"]["name"] == "Shoe rack"
+    shelves.do("undo")  # One step brings everything back.
+    assert shelves.view()["design"] == before["design"] and shelves.view()["ideas"] == before["ideas"]
+    shelves.do("open_design", {"text": saved})
+    assert shelves.view()["design"]["name"] == before["design"]["name"]
+    with pytest.raises(ValueError, match="no tool"):  # Only the person can.
+        shelves.do_for_ai("open_design", {"text": saved})
+
+
+def test_a_wide_design_is_opened_clear_of_the_right_wall(workspace):
+    plan = json.loads(RACK)
+    plan["sizes"]["width"] = 2300  # The room is 2000 wide, but has no left wall.
+    plan["boards"][1]["count"] = 6
+    workspace.do("open_design", {"text": json.dumps(plan)})
+    view = workspace.view()
+    assert not view["problems"] and view["design"]["high"][0] == pytest.approx(view["room"]["width"])
+
+
+def test_a_design_that_can_not_be_opened_changes_nothing(shelves):
+    before = shelves.view()
+    broken = json.loads(RACK)
+    broken["cuts"][0]["board"] = "1x9"
+    for text, message in (("hello", "isn't a saved design"), (json.dumps(broken), "no board called '1x9'"), ('{"name": "x", "parts": []}', "no parts")):
+        with pytest.raises(ValueError, match=message) as refused:
+            shelves.do("open_design", {"text": text})
+        assert "can't be opened" in str(refused.value) and "edit_design" not in str(refused.value)
+    assert shelves.view() == before
+
+
+def saved(workspace):
+    return {one["name"]: one["key"] for one in workspace.view()["designs"] if one["personal"]}
+
+
+def test_every_example_design_is_finished(workspace):
+    designs = workspace.view()["designs"]
+    assert len(designs) == len(EXAMPLE_DESIGNS) and not any(one["personal"] for one in designs)
+    for one in designs:
+        said = workspace.do("load_design", {"key": one["key"]})
+        assert said.startswith(f"Opened {one['name']!r}.") and not {"PROBLEM", "STILL", "MISSING", "ADVICE", "TIP"} & set(said.replace(":", " ").split())
+        assert workspace.view()["design"]["name"] == one["name"]
+
+
+def test_saved_designs_are_kept_apart_from_those_that_are_shipped(workspace, tmp_path):
+    shipped = {path: path.read_bytes() for path in EXAMPLE_DESIGNS}
+    workspace.do("load_design", {"key": "example/shoe_rack"})
+    workspace.do("change_sizes", {"sizes": {"width": 700}})
+    workspace.do("keep_design", {"name": "Shoe rack"})  # The same name as an example.
+    assert [path.name for path in (tmp_path / "personal_designs").iterdir()] == ["shoe-rack.json"]
+    assert workspace.view()["personal_folder"] == str(tmp_path / "personal_designs")
+    assert set(EXAMPLE_DESIGNS[0].parent.iterdir()) == set(EXAMPLE_DESIGNS)
+    assert all(path.read_bytes() == data for path, data in shipped.items())
+
+
+def test_designs_are_saved_and_loaded_again(workspace, tmp_path):
+    with pytest.raises(ValueError, match="no design to save"):
+        workspace.do("keep_design", {"name": "Mine"})
+    workspace.do("load_design", {"key": "example/shoe_rack"})
+    workspace.do("change_sizes", {"sizes": {"width": 700}})
+    workspace.do("keep_design", {"name": "Hall: shoes/boots"})  # Not a name that a file could have.
+    assert workspace.view()["design"]["name"] == "Hall: shoes/boots"
+    workspace.do("change_sizes", {"sizes": {"width": 500}})
+    with pytest.raises(ValueError, match="already have a personal design"):
+        workspace.do("keep_design", {"name": "Hall: shoes/boots"})
+    workspace.do("keep_design", {"name": "hall shoes boots"})  # A different design, though its file would have the same name.
+    workspace.do("start_again")
+
+    again = Workspace(tmp_path)
+    assert set(saved(again)) == {"Hall: shoes/boots", "hall shoes boots"}
+    for name, width in (("Hall: shoes/boots", 700), ("hall shoes boots", 500)):
+        again.do("load_design", {"key": saved(again)[name]})
+        assert next(size["value"] for size in again.view()["design"]["sizes"] if size["name"] == "width") == width
+    again.do("keep_design", {"name": "Hall: shoes/boots", "replace": True})
+    again.do("load_design", {"key": "example/shoe_rack"})  # Examples don't change.
+    assert next(size["value"] for size in again.view()["design"]["sizes"] if size["name"] == "width") == 600
+    again.do("delete_saved", {"key": saved(again)["hall shoes boots"]})
+    assert set(saved(Workspace(tmp_path))) == {"Hall: shoes/boots"} and again.view()["design"]
+
+
+def test_impossible_saved_designs(shelves, tmp_path):
+    before = shelves.view()
+    for name, arguments, message in (
+        ("load_design", {"key": "personal/../workspace"}, "isn't in the list"), ("delete_saved", {"key": "personal/../workspace"}, "isn't in the list"),
+        ("delete_saved", {"key": "example/shoe_rack"}, "can't be deleted"), ("keep_design", {"name": "  "}, "letters long"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            shelves.do(name, arguments)
+        with pytest.raises(ValueError, match="no tool"):  # Only the person can.
+            shelves.do_for_ai(name, arguments)
+    assert shelves.view() == before and (tmp_path / "workspace.json").exists()
+    shelves.do("keep_design", {"name": "con"})  # Windows can't have a file with this name.
+    (tmp_path / "personal_designs" / "broken.json").write_text("{", encoding="utf-8")
+    assert set(saved(Workspace(tmp_path))) == {"con"}
+
+
+def test_designs_to_load_have_pictures(server):
+    status, picture = ask(server, "GET", "/api/design-picture?key=example/shoe_rack")
+    assert status == 200 and b"<svg" in picture
+    assert ask(server, "GET", "/api/design-picture?key=personal/nothing")[0] == 404
+
+
+def test_the_page_saves_a_design_as_a_file(server, workspace):
+    assert ask(server, "GET", "/api/design")[0] == 404
+    assert ask(server, "POST", "/api/do", {"name": "open_design", "arguments": {"text": RACK}})[0] == 200
+    status, body = ask(server, "GET", "/api/design")
+    assert status == 200 and json.loads(body) == json.loads(RACK)
+
+
+def test_starting_with_a_saved_design(loading, tmp_path):
+    design = tmp_path / "rack.json"
+    design.write_text(RACK, encoding="utf-8")
+    loading.load(tmp_path / "work", design=design)
+    assert loading.workspace.view()["design"]["name"] == "Shoe rack"
+
+
+def test_starting_with_a_file_that_is_not_a_design(loading, tmp_path):
+    design = tmp_path / "notes.json"
+    design.write_text("Buy wood", encoding="utf-8")
+    loading.load(tmp_path / "work", design=design)
+    assert loading.workspace is None and "can't be opened" in loading.problem
+
+
 def test_an_untidy_plan_is_not_kept(workspace):
     for plan in ({"name": "x", "joins": [{"a": 1}]}, {"name": "x", "parts": ["shelf"]}, {"name": "x", "sizes": 3}):
         with pytest.raises(ValueError) as refused:
@@ -1264,3 +1405,117 @@ def test_making_instructions(shelves, monkeypatch):
     assert "Two shelves" in shelves.booklet
     shelves.do("change_sizes", {"sizes": {"width": 700}})
     assert not shelves.view()["booklet"]["current"]
+
+
+# Designs that are worked out from a few sizes.
+
+STAND = {"name": "Stand", "design": "slatted_stand", "sizes": {"timber_thickness": 19, "timber_width": 38, "across": 300, "slats": 12}}
+
+
+@pytest.fixture(scope="module")
+def stand(tmp_path_factory):
+    """A slatted stand in the room, with the tools that people start with."""
+    workspace = Workspace(tmp_path_factory.mktemp("stand"))
+    workspace.do("open_design", {"text": plan_text(STAND)})
+    return workspace
+
+
+def chosen(workspace):
+    """What the page shows for each thing that can be chosen about a design that is made to measure."""
+    return {one["name"]: one for one in workspace.view()["design"]["measured"]["choices"]}
+
+
+def test_a_lap_is_drawn_as_solids_inside_the_whole_board():
+    board, _ = TenonSaw(0.5).cut(Board(300, 38, 19, "pine"), Cut("top", "start", 38, depth=9, waste="start"))
+    board, _ = TenonSaw(0.5).cut(board, Cut("start", "bottom", 10, depth=38))
+    part = PlacedBoard(board, (100, 0, 0))
+    solids = scene.part_solids(part)["solids"]
+    assert len(solids) > 1 and all(len(solid) == 8 for solid in solids) and "solids" not in scene.part_solids(PlacedBoard(Board(300, 38, 19, "pine")))
+    low, high = part.corners.amin(0).tolist(), part.corners.amax(0).tolist()
+    assert all(low[axis] - 0.01 <= corner[axis] <= high[axis] + 0.01 for solid in solids for corner in solid for axis in range(3))
+
+
+def test_what_a_design_needs_is_asked_for(stand):
+    view = stand.view()
+    assert not view["problems"] and not view["to_do"] and len(view["design"]["parts"]) == 14
+    assert {tool for one in view["missing"] for tool in one["tools"]} == {"drill bits"}
+    with pytest.raises(ValueError, match="drill bits.*Drill the slats"):
+        stand.make_booklet()
+
+
+def test_its_sizes_can_be_changed_and_bad_ones_change_nothing(stand):
+    for sizes, why in (({"across": 9000}, "only be 194 to 600 mm"), ({"timber_width": 500}, "30 to 100 mm wide"), ({"colour": 3}, "no size called 'colour'")):
+        with pytest.raises(ValueError, match=why):
+            stand.do("change_sizes", {"sizes": sizes})
+    assert {one["name"]: one["value"] for one in stand.view()["design"]["sizes"]} == STAND["sizes"]
+    stand.do("change_sizes", {"sizes": {"slats": 10}})
+    assert len(stand.view()["design"]["parts"]) == 12
+    stand.do("undo")
+    assert len(stand.view()["design"]["parts"]) == 14
+
+
+def test_changing_one_side_keeps_the_rest_of_it_still(stand):
+    """As when a side is pulled: the side across from it stays where it is."""
+    before = stand.view()["design"]
+    stand.do("change_sizes", {"sizes": {"length": 1000}, "middle": before["stand"]["middle"] - 200})
+    after = stand.view()["design"]
+    assert after["high"] == pytest.approx(before["high"]) and after["low"] == pytest.approx([before["low"][0] - 400, *before["low"][1:]])
+    assert chosen(stand)["slats"]["value"] == 20 and not chosen(stand)["slats"]["given"]  # The 12 that it had wouldn't fit.
+    stand.do("change_sizes", {"sizes": {"slats": 18}})
+    assert chosen(stand)["slats"]["given"] and {"value": 18, "text": "18, 19 mm apart"} in chosen(stand)["slats"]["options"]
+    stand.do("change_sizes", {"sizes": {"slats": None}})
+    assert chosen(stand)["slats"]["value"] == 20
+    for _ in range(3):
+        stand.do("undo")
+    assert stand.view()["design"] == before
+
+
+def test_ais_are_told_what_they_can_change(stand):
+    design = json.loads(stand.describe().split("\n")[0])["design"]
+    assert design["can_change"] == {
+        "length": "Length, left to right: 200 to 2390 mm", "across": "Width, front to back: 194 to 600 mm",
+        "slats": "Slats: 10, 11, 12, 13, 14, or null to have it worked out",
+        "timber_thickness": "Timber, its thickness: 19 mm now", "timber_width": "Timber, its width: 38 mm now", "timber_length": "Timber, its length: 2400 mm now",
+    }
+    stand.do("edit_design", {"sizes": {"length": 1500}})
+    assert chosen(stand)["length"]["value"] == 1500 and chosen(stand)["across"]["value"] == 300
+    assert "bend" in stand.view()["design"]["measured"]["notes"][0] and not stand.view()["problems"]
+    stand.do("undo")
+    assert stand.view()["design"]["measured"]["notes"] == ()
+
+
+def test_a_design_can_be_made_to_measure(workspace):
+    [one] = workspace.view()["made_to_measure"]
+    assert one["name"] == "Slatted stand" and one["about"] and one["key"] not in {design["key"] for design in workspace.view()["designs"]}
+    assert "<svg" in workspace.design_picture(one["key"])
+    workspace.do("load_design", {"key": one["key"]})
+    view = workspace.view()
+    assert not view["problems"] and [(size["text"], size["value"], size["axis"]) for size in chosen(workspace).values() if size["kind"] == "size"] == [("Length", 600, "x"), ("Width", 300, "y")]
+    timber = chosen(workspace)["timber_length"]
+    assert (timber["thickness"], timber["width"], timber["length"], timber["options"]) == (19, 38, 2400, [])
+    workspace.do("keep_design", {"name": "Mine"})
+    workspace.do("load_design", {"key": saved(workspace)["Mine"]})
+    assert workspace.view()["design"]["measured"] == view["design"]["measured"]
+    workspace.do("load_design", {"key": "example/shoe_rack"})
+    assert workspace.view()["design"]["measured"] is None and "can_change" not in json.loads(workspace.describe().split("\n")[0])["design"]
+
+
+def test_it_is_made_from_their_own_wood(workspace):
+    for name, length, width, thickness, have in (("Shelf board", 1800, 184, 19, 3), ("1x2, to buy", 2400, 38.1, 19.05, 0), ("1x2, short", 1800, 38.1, 19.05, 4), ("Oak", 1800, 38, 19, 5)):
+        workspace.do("add_material", {"name": name, "length": length, "width": width, "thickness": thickness, "have": have, "wood": "white oak" if name == "Oak" else "pine"})
+    workspace.do("load_design", {"key": "measure/slatted_stand"})
+    timber = chosen(workspace)["timber_length"]
+    assert (timber["length"], [one["name"] for one in timber["options"]]) == (1800, ["1x2, short", "1x2, to buy"]) and "1x2, short" in workspace.view()["uses"]
+    workspace.do("change_sizes", {"sizes": timber["options"][1]["sizes"]})
+    assert chosen(workspace)["timber_length"]["length"] == 2400 and chosen(workspace)["length"]["value"] == 600
+
+
+def test_saved_work_opens_after_its_design_has_changed(tmp_path):
+    """A new version of a design mustn't stop the Studio, or hide what they had."""
+    Workspace(tmp_path).do("open_design", {"text": plan_text(STAND)})
+    file = tmp_path / "workspace.json"
+    saved_work = json.loads(file.read_text(encoding="utf-8"))
+    saved_work["plan"]["sizes"] = {"length": 600, "across": 320, "slats": 40, "feet": 4}
+    file.write_text(json.dumps(saved_work), encoding="utf-8")
+    opened = Workspace(tmp_path)
+    assert (chosen(opened)["length"]["value"], chosen(opened)["across"]["value"], chosen(opened)["slats"]["value"]) == (600, 320, 12)

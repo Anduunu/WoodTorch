@@ -37,6 +37,7 @@ from woodtorch.guides.methods.method import Method
 from woodtorch.guides.methods.screw_method import ScrewMethod
 from woodtorch.guides.pose import Pose
 from woodtorch.guides.setup import Setup
+from woodtorch.guides.task_guide import TaskGuide
 from woodtorch.guides.tool_key import tool_key
 from woodtorch.guides.words.letter import letter
 from woodtorch.guides.words.mm import mm
@@ -65,6 +66,7 @@ __all__ = [
     "Pose",
     "ScrewMethod",
     "Setup",
+    "TaskGuide",
     "Workshop",
     "axes",
     "board_item",

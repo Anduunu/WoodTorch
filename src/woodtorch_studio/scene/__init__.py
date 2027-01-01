@@ -3,6 +3,7 @@
 from woodtorch_studio.scene.floor_quads import FLOOR_THICKNESS, floor_quads
 from woodtorch_studio.scene.idea_outline import idea_outline
 from woodtorch_studio.scene.mesh_bytes import mesh_bytes
+from woodtorch_studio.scene.part_solids import part_solids
 from woodtorch_studio.scene.picture import picture
 from woodtorch_studio.scene.quad import Point, Quad
 from woodtorch_studio.scene.rough_shapes import rough_shapes
@@ -18,6 +19,7 @@ __all__ = [
     "floor_quads",
     "idea_outline",
     "mesh_bytes",
+    "part_solids",
     "picture",
     "rough_shapes",
     "solid_quads",
