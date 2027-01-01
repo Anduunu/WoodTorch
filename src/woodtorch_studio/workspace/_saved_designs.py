@@ -1,18 +1,19 @@
 from __future__ import annotations
 
-import os
+import ntpath
 import re
 from pathlib import Path
 
-from woodtorch.plan import plan_text, read_plan
+from woodtorch.designs import find_designs
+from woodtorch.plan import plan_text, read_plan, renew_plan
 from woodtorch_studio import EXAMPLE_DESIGNS
 from woodtorch_studio.workspace._save import _save
 
 
 class _SavedDesigns:
-    """Designs that can be loaded: the examples, and personal ones that someone saved in ``folder``.
+    """Designs that can be loaded: the examples, personal ones that someone saved in ``folder``, and those made to measure.
 
-    Each has a key, which starts with "example/" or "personal/"."""
+    Each has a key, which starts with "example/", "personal/" or "measure/". ``plans`` has the first two."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -27,13 +28,16 @@ class _SavedDesigns:
 
     @staticmethod
     def _read(path: Path) -> dict:
-        return read_plan(path.read_text(encoding="utf-8"))
+        return renew_plan(read_plan(path.read_text(encoding="utf-8")))
 
     @staticmethod
     def is_personal(key: str) -> bool:
         return key.startswith("personal/")
 
     def find(self, key: str) -> dict:
+        name = key.removeprefix("measure/")
+        if name != key and name in find_designs():
+            return {"name": find_designs()[name].title, "design": name, "sizes": {}}
         if key not in self.plans:
             raise ValueError("That design isn't in the list any more")
         return self.plans[key]
@@ -61,7 +65,7 @@ class _SavedDesigns:
     def _new_key(self, name: str) -> str:
         """A file name that is easy to recognise. Files that couldn't be read keep theirs too."""
         usual = re.sub(r"[\W_]+", "-", name.lower()).strip("-") or "design"
-        if os.path.isreserved(usual):  # Windows doesn't allow names such as "con".
+        if ntpath.isreserved(usual):  # Windows doesn't allow names such as "con". Other computers don't either, so that files can be shared.
             usual = f"design-{usual}"
         keys = (f"personal/{usual}" if n == 1 else f"personal/{usual}-{n}" for n in range(1, 1000))
         return next(key for key in keys if not self._file(key).exists())

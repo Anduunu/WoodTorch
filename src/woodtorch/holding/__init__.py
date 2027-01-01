@@ -14,16 +14,20 @@ from woodtorch.holding.bench_height import bench_height
 from woodtorch.holding.find_hold import find_hold
 from woodtorch.holding.first_hold import first_hold
 from woodtorch.holding.hold import Hold
+from woodtorch.holding.hold_steady import hold_steady
 from woodtorch.holding.nowhere_to_hold import nowhere_to_hold
+from woodtorch.holding.steady import Steady
 from woodtorch.holding.way import Way
 from woodtorch.holding.ways_to_hold import ways_to_hold
 
 __all__ = [
     "Hold",
+    "Steady",
     "Way",
     "bench_height",
     "find_hold",
     "first_hold",
+    "hold_steady",
     "nowhere_to_hold",
     "ways_to_hold",
 ]

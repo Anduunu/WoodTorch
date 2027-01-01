@@ -13,10 +13,10 @@ def read_plan(text: str) -> dict:
         plan = json.loads(text.removeprefix("\ufeff"))  # Some editors put this mark at the start.
     except (ValueError, RecursionError):
         raise ValueError("This isn't a saved design. Look for a file that ends in .json") from None
-    if isinstance(plan, dict) and "parts" not in plan and "plan" in plan:
+    if isinstance(plan, dict) and not plan.keys() & {"parts", "design"} and "plan" in plan:
         plan = plan["plan"]
         if plan is None:
             raise ValueError("There is no design in this file, only a room")
-    if not isinstance(plan, dict) or "parts" not in plan:
+    if not isinstance(plan, dict) or not plan.keys() & {"parts", "design"}:
         raise ValueError("This isn't a saved design, because it doesn't say where any parts go")
     return plan

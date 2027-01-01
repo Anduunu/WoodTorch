@@ -2,6 +2,7 @@ import pytest
 import torch
 
 from woodtorch import Board, PlacedBoard, TenonSaw, contacts, rotation
+from woodtorch.placement import Frame
 
 
 def f64(value):
@@ -164,3 +165,31 @@ def test_remembering_in_inference_mode():
     move = torch.zeros(3, dtype=torch.float64, requires_grad=True)
     ((part.corners + move) ** 2).sum().backward()
     assert move.grad is not None
+
+
+def back_wall():
+    """A wall that runs from right to left, seen from outside: along it, into it, then up."""
+    return Frame.of((1000, 600, 50), (-1, 0, 0), (0, -1, 0), (0, 0, 1))
+
+
+def test_a_frame_places_a_board_by_its_lowest_corner():
+    board, wall = make_board(300), back_wall()
+    for along, across in ((1, 3), (3, 1), (-1, 3), (1, -2), (2, 1)):
+        measured = (wall.put(board, (40, 5, 10), along, across).corners - wall.origin) @ wall.axes
+        size = {abs(along) - 1: 300.0, abs(across) - 1: 90.0}
+        torch.testing.assert_close(measured.amin(0), f64([40.0, 5.0, 10.0]))
+        torch.testing.assert_close(measured.amax(0), f64([low + size.get(axis, 20.0) for axis, low in enumerate((40.0, 5.0, 10.0))]))
+    assert (wall.point(40, 5, 10).tolist(), wall.way(1, 0, 2).tolist()) == ([960, 595, 60], [-1, 0, 2])
+    assert board.length == 300
+
+
+def test_a_frame_has_gradients_and_takes_batches():
+    def corners(length, x, y, z, right):
+        return Frame.of((right, 600, 50), (-1, 0, 0), (0, -1, 0), (0, 0, 1)).put(make_board(length), (x, y, z), 1, 3).corners
+
+    values = (300.0, 40.0, 5.0, 10.0, 1000.0)
+    assert torch.autograd.gradcheck(corners, tuple(f64(value).requires_grad_() for value in values))
+    lengths, lows = f64([200.0, 300.0]), f64([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    both = back_wall().put(make_board(lengths), lows, 1, 3).corners
+    for i in range(2):
+        torch.testing.assert_close(both[i], back_wall().put(make_board(lengths[i]), lows[i], 1, 3).corners)

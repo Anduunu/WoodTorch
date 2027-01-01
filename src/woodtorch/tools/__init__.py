@@ -7,15 +7,20 @@ away from the wood. To add a brand's tool, subclass the general one and set
 also takes ``cad="path/to/model.step"``.
 """
 
+from woodtorch.tools.chisel import Chisel
 from woodtorch.tools.clamps.clamp import Clamp
 from woodtorch.tools.clamps.quick_clamp import QuickClamp
 from woodtorch.tools.clamps.usual_clamps import CLAMPS
 from woodtorch.tools.drill import Drill
+from woodtorch.tools.drill_bits import DrillBits
+from woodtorch.tools.drill_driver import DrillDriver
 from woodtorch.tools.glue_bottle import GlueBottle
+from woodtorch.tools.hammer import Hammer
 from woodtorch.tools.models import MODELS
 from woodtorch.tools.pencil import Pencil
 from woodtorch.tools.ruler import Ruler
 from woodtorch.tools.saws.band_saw import BandSaw
+from woodtorch.tools.saws.mitre_saw import MitreSaw
 from woodtorch.tools.saws.rank_saws import rank_saws
 from woodtorch.tools.saws.saw import Saw
 from woodtorch.tools.saws.tenon_saw import TenonSaw
@@ -32,10 +37,15 @@ __all__ = [
     "CLAMPS",
     "MODELS",
     "BandSaw",
+    "Chisel",
     "Clamp",
     "Drill",
+    "DrillBits",
+    "DrillDriver",
     "FoldingWorkbench",
     "GlueBottle",
+    "Hammer",
+    "MitreSaw",
     "Pencil",
     "QuickClamp",
     "Ruler",

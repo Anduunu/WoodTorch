@@ -1,7 +1,9 @@
 """Shared by every test. Drawing is by far the slowest part, so pictures are drawn small."""
 
 import pytest
+from made_to_measure import DESIGN
 
+from woodtorch.designs import find_designs
 from woodtorch.render import Scene
 
 SHRINK = 4
@@ -18,3 +20,15 @@ def small_pictures():
     Scene.svg = svg
     yield
     Scene.svg = full_size
+
+
+@pytest.fixture(autouse=True, scope="session")
+def only_the_example_design():
+    """Packages on this computer may have designs of their own, which mustn't change what the tests see."""
+    found = find_designs()
+    installed = dict(found)
+    found.clear()
+    found["slatted_stand"] = DESIGN
+    yield
+    found.clear()
+    found.update(installed)

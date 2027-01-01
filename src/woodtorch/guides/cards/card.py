@@ -19,3 +19,5 @@ class Card:
     actions: tuple[Action, ...]
     warning: str = ""
     clamps: tuple[Clamp, ...] = ()  # Those used at the same time.
+    table: tuple[tuple[str, str], ...] = ()  # A list to follow, such as what to cut from each length.
+    closing: str = ""  # Said after the last picture.

@@ -5,7 +5,7 @@ from html import escape
 
 import torch
 
-from woodtorch.guides import Workshop, make_cards, piece_item, tool_key
+from woodtorch.guides import Workshop, make_cards, board_item, piece_item, tool_key
 from woodtorch.instructions._pictures import _Pictures
 from woodtorch.instructions._plan import _plan
 from woodtorch.instructions._size import _size
@@ -14,6 +14,7 @@ from woodtorch.instructions._styles import _styles
 from woodtorch.instructions._supply_tiles import _supply_tiles
 from woodtorch.instructions._tool_tiles import _tool_tiles
 from woodtorch.needs import Supplies
+from woodtorch.placement import PlacedBoard
 from woodtorch.project import Project
 from woodtorch.tools import Tool
 
@@ -101,6 +102,10 @@ def instructions_html(
         f'<div class="tile">{pictures.icon(f"need {cut.name}", piece_item(cut.piece, key))}'
         f"<b>{key}: {cut.times}&times; {escape(cut.name)}</b><p>{_size(cut.piece)}</p></div>"
         for key, cut in shop.pieces.items()
+    ) + "".join(
+        f'<div class="tile">{pictures.icon(f"need {key}: {piece.name}", board_item(PlacedBoard(piece.board)))}'
+        f"<b>{key}: {piece.count}&times; {escape(piece.name)}</b><p>{_size(piece.board)}</p></div>"
+        for key, piece in shop.made.items()
     )
     dry = (
         "<p>Leave the glue to dry for as long as the bottle says before you use it.</p>"

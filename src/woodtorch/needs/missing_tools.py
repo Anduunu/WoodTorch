@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import replace
 
+from woodtorch.needs._missing_for_tasks import _missing_for_tasks
 from woodtorch.needs.missing import Missing
 from woodtorch.needs.tools_needed import tools_needed
 from woodtorch.needs.uses_square import WIDEST_SQUARE_LINE
@@ -52,7 +53,7 @@ def missing_tools(project: Project, owned: Collection[str] | None = None) -> lis
         owned = {"saw", *(job for job, tool in vars(project.toolbox).items() if tool is not None)}
         owned |= {"bench"} if project.toolbox.benches else set()
         owned |= {"clamp"} if project.toolbox.clamps else set()
-    lacking = tools_needed(project) - set(owned)
+    lacking = tools_needed(project) - set(owned) if project.cuts or project.joins else set()
     if "ruler" in lacking:
         lacking.discard("square")  # A ruler would do both.
     found = {job: missing for job, missing in _MISSING.items() if job in lacking}
@@ -81,4 +82,7 @@ def missing_tools(project: Project, owned: Collection[str] | None = None) -> lis
                 instead="Otherwise, join the thickest pieces with screws alone." if joining else otherwise,
             )
         found["clamp"] = big_enough
-    return [found[job] for job in _MISSING if job in found]
+    for one in _missing_for_tasks(project, owned):
+        # A project can have both kinds of step. What its tasks say is more exact, because it names them.
+        found[one.job] = one
+    return [found[job] for job in dict.fromkeys((*_MISSING, *found)) if job in found]

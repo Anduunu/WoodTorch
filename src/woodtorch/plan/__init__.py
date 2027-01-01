@@ -9,6 +9,7 @@ from woodtorch.plan.build_project import PLAN_FIELDS, build_project
 from woodtorch.plan.editing.can_edit import can_edit
 from woodtorch.plan.editing.edit_plan import edit_plan
 from woodtorch.plan.editing.lists import PLAN_LISTS
+from woodtorch.plan.editing.renew_plan import renew_plan
 from woodtorch.plan.formulas.evaluate import evaluate
 from woodtorch.plan.formulas.functions import FUNCTIONS
 from woodtorch.plan.reading.plan_sizes import plan_sizes
@@ -26,4 +27,5 @@ __all__ = [
     "plan_sizes",
     "plan_text",
     "read_plan",
+    "renew_plan",
 ]

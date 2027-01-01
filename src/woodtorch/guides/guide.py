@@ -54,6 +54,14 @@ class Guide(ABC):
         """The clamps used at the same time."""
         return ()
 
+    def table(self) -> tuple[tuple[str, str], ...]:
+        """A list to follow, shown above the pictures."""
+        return ()
+
+    def closing(self) -> str:
+        """Something to say after the last picture."""
+        return ""
+
     def card(self) -> Card:
         prepare, perform, repeat = self.prepare(), self.perform(), self.repeat()
         if not prepare or not perform:
@@ -67,5 +75,5 @@ class Guide(ABC):
                 tools.setdefault(tool_key(tool), tool)
         return Card(
             self.title(), self.badge(), self.place(), tuple(self.needs()),
-            tuple(tools.values()), tuple(actions), self.warning(), self.clamps(),
+            tuple(tools.values()), tuple(actions), self.warning(), self.clamps(), self.table(), self.closing(),
         )

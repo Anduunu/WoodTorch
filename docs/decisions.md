@@ -3,6 +3,43 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## Whole designs live in packages of their own (2027-01-01)
+
+- **Decision:** WoodTorch has no designs made to measure. `find_designs` finds them in other packages, through the entry point group
+  "woodtorch.designs", and the Studio lists whatever it finds.
+- **Why:** WoodTorch is open source, and someone may want to sell plans for a design. Anything in this repo is given away, so a design for
+  sale can't be in it, even for a while.
+- **What stays here:** whatever another design could use, such as jobs, cutting lists, `Frame` and `Fixing`. The tests use a slatted stand, from the examples.
+- **When a design changes:** `renew_plan` drops sizes that it no longer has and numbers that it no longer allows, so that saved work still opens.
+- **Left out:** designs in this repo that are hidden by `.gitignore`, because one mistake would publish them, and loading them from a folder of Python files,
+  because a file from a stranger could run anything.
+
+## Designs are made to measure in the room (2027-01-01)
+
+- **Decision:** a `Design` lists its `choices`: sizes, numbers of things and woods. `work_out` gives their limits in about a millisecond, without
+  building anything. The Studio makes its controls from those, so no design needs a page of its own.
+- **On the page:** "Load design" has a "Made to measure" section. The design stands in the room straight away, and you type a size or drag a red dot, as
+  for a box. Lists offer only what works, and wood from the person's workshop comes first. A form with a preview was the other way, but it
+  couldn't show whether the thing fits beside an alcove or a cupboard.
+- **One change at a time:** `resize` keeps the rest of the design as big as it was. A number that no longer fits is worked out again.
+- **Limits:** a design refuses only what can't be made. What is only worth knowing is a note ("Good to know").
+- **Left out:** fitting a design to an alcove with one button.
+
+## Steps say what must result, and tools decide how (2027-01-01)
+
+- **Decision:** a `Job` says what must result, such as a notch or a 6 mm hole. Its `techniques` are the ways to do that,
+  best first, and the first that the reader's `Kit` can do is used. A `Task` is a step made of jobs, which `Project.do` records.
+- **Why:** instructions often mix what has to be made with how one set of tools makes it. Now someone with a
+  mitre saw or a chisel is told to use it, no size ever changes, and a missing tool is named with the steps that need it.
+- **Beside cuts and joins:** `Project.cut` and `join` stay as they are, because they work out their own steps. Tasks are for a build whose
+  order and words matter more, such as trying one piece before cutting the rest.
+- **Left out:** tasks in plans, and moving the older guides over to jobs. A notch has one way, and [half-laps.md](half-laps.md) has the others.
+
+## A whole design can be a function of a few sizes (2027-01-01)
+
+- **Decision:** a design may be worked out in Python, and a plan may name it instead of listing parts. It is saved, loaded and resized like any other plan.
+- **Why:** in some designs the screws, the number of parts and the cutting list depend on each other in ways that a plan's formulas can't say.
+
 ## A saved design is only a plan (2027-01-01)
 
 - **Decision:** "Load design" in the Studio shows pictures of example and personal designs, so that nobody has to start from

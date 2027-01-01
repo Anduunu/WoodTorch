@@ -48,6 +48,9 @@ button.main:hover:enabled{background:#a3210f}
 .field span{flex:1;overflow-wrap:anywhere}
 .field input{width:78px;text-align:right}
 .field i{font-style:normal;color:var(--soft);width:24px}
+.choose{display:block;margin-top:9px;font-size:14px}
+.choose select{display:block;width:100%;margin-top:3px}
+.details .note{font-size:13px;margin-top:10px}
 input,select,textarea{font:inherit;color:inherit;background:#fff;border:1px solid var(--edge);border-radius:7px;padding:4px 7px}
 .details>input{width:calc(100% - 36px);font:600 24px/1.1 var(--hand);border-color:transparent;background:transparent;padding:0 4px}
 .details>input:hover,.details>input:focus{border-color:var(--edge);background:#fff}

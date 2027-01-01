@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 import torch
 
-from woodtorch.guides import wood
+from woodtorch.guides import board_item
 from woodtorch.placement import PlacedBoard
 from woodtorch.render import Camera, Item, paint
 from woodtorch.world import Room, Solid
@@ -21,7 +21,7 @@ def picture(
     """A PNG of everything, or with ``close_up``, framed on the design."""
     items = [Item(_mesh(floor_quads(room)))] + [Item(_mesh(wall_quads(room, w))) for w in ("back", "right")]
     items += [Item(_mesh(solid_quads(solid))) for solid in shapes.values()]
-    boards = [wood(part.corners) for part in parts.values()]
+    boards = [board_item(part) for part in parts.values()]
     framed = boards if close_up and boards else items + boards
     camera = Camera(torch.cat([item.mesh.points for item in framed]), width, height)
     return paint(items + boards, camera, detail=1)[0]

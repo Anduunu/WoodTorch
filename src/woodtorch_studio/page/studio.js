@@ -21,6 +21,7 @@ const START = {
 let view = null; // The server's latest view of everything.
 let chosen = null; // {type: "shape" | "space" | "wood" | "kept" | "room", name, part}
 let hover = null, drag = null, sketch = null;
+let resizing = null; // The box that a design will fill, while the server works it out.
 let trying = null; // The name of the rough idea that is shown in the room.
 let camera = new Camera(); // Each tab has its own.
 
@@ -202,6 +203,7 @@ function measureBox({ low, high }) {
 
 /** The ways a thing can be stretched: where to hold it, which way it grows, and which size. */
 function handles() {
+  if (chosen.type === "wood") return woodHandles();
   const entry = thing();
   if (!entry) return [];
   if (chosen.type === "space") {
@@ -224,6 +226,32 @@ function handles() {
     ...sides.map(([field, x, y]) => ({ at: add(middle, spin(x, y), entry[field] / 2), way: spin(x, y), field, round: entry.kind === "cylinder" })),
     { at: [middle[0], middle[1], entry.z + entry.height], way: [0, 0, 1], field: "height" },
   ];
+}
+
+/** The same for a design that is made to measure, along the room's own directions. */
+function woodHandles() {
+  const { measured, stand, low, high } = view.design, turned = ((stand.turn % 180) + 180) % 180;
+  if (!measured || chosen.part || resizing) return [];
+  const middle = add(low, add(high, low, -1), 0.5), sides = { x: turned === 90 ? 1 : 0, y: turned === 90 ? 0 : 1, z: 2 };
+  return measured.choices.filter(({ kind, axis }) => kind === "size" && (axis === "z" || turned % 90 === 0)).flatMap((size) => {
+    const axis = sides[size.axis];
+    return (axis === 2 ? [1] : [-1, 1]).map((sign) => {
+      const at = axis === 2 ? [middle[0], low[1], high[2]] : [...middle], way = [0, 0, 0];
+      at[axis] = sign > 0 ? high[axis] : low[axis];
+      way[axis] = sign;
+      return { at, way, axis, sign, size };
+    });
+  });
+}
+
+/** What a design would be after pulling one of its sides, which jumps to walls, alcoves and shapes nearby. */
+function pulledWood({ at, axis, sign, size }, by) {
+  const near = SNAP / camera.scale, edge = at[axis] + sign * by;
+  const stop = stops()[axis].filter((one) => Math.abs(one - edge) < near).sort((a, b) => Math.abs(a - edge) - Math.abs(b - edge))[0];
+  const wanted = stop === undefined ? round(size.value + by, STEP) : round(size.value + sign * (stop - at[axis]));
+  const value = Math.min(Math.max(wanted, Math.ceil(size.least)), Math.floor(size.most)), low = [...view.design.low], high = [...view.design.high];
+  (sign > 0 ? high : low)[axis] += sign * (value - size.value);
+  return { value, low, high };
 }
 
 /** What a thing would be after pulling a handle by some distance. */
@@ -273,7 +301,8 @@ function drawNotes() {
     else if (drag?.next) write(...drag.at, `${words(drag.handle.field)}: ${mm(drag.next[drag.handle.field])}`, 24);
   } else if (chosen?.type === "wood" && view.design) {
     const by = drag?.shift || [0, 0, 0], box = woodBounds();
-    const now = { low: add(box.low, by), high: add(box.high, by) };
+    const now = drag?.next || resizing || { low: add(box.low, by), high: add(box.high, by) };
+    if (drag?.next || resizing) outline(now);
     measureBox(now);
     if (drag?.shift) gaps(now);
   } else if (chosen?.type === "kept") {
@@ -315,27 +344,33 @@ function follow(dx, dy, upwards) {
   return add(add(right.map((v) => v * a), up, b), towards, t);
 }
 
-/** Round a move, or jump to nearby walls, floors, alcoves and shapes. */
-function snap({ low, high }, move, ignore) {
-  const { width, depth, height } = area().room, stops = [[width], [depth], [0, height]];
+/** Where walls, floors, alcoves and shapes are, left to right, front to back and upwards. */
+function stops(ignore) {
+  const { width, depth, height } = area().room, found = [[width], [depth], [0, height]];
   for (const space of area().spaces) {
     const box = spaceBox(space);
-    [0, 1, 2].forEach((i) => stops[i].push(box.low[i], box.high[i]));
+    [0, 1, 2].forEach((i) => found[i].push(box.low[i], box.high[i]));
   }
   for (const shape of area().shapes) {
     if (shape.name === ignore) continue;
     const box = shapeBounds(shape.name);
-    [0, 1, 2].forEach((i) => stops[i].push(box.low[i], box.high[i]));
+    [0, 1, 2].forEach((i) => found[i].push(box.low[i], box.high[i]));
   }
   if (inShop()) for (const item of area().items.filter((i) => i.kept === "floor" && i.name !== ignore)) {
     const box = keptBox(item);
-    [0, 1].forEach((i) => stops[i].push(box.low[i], box.high[i]));
+    [0, 1].forEach((i) => found[i].push(box.low[i], box.high[i]));
   }
+  return found;
+}
+
+/** Round a move, or jump to what is nearby. */
+function snap({ low, high }, move, ignore) {
+  const { width, depth } = area().room, places = stops(ignore);
   const near = SNAP / camera.scale;
   return move.map((by, i) => {
     if (Math.abs(by) < 1e-6) return 0;
     let best = null;
-    for (const stop of stops[i])
+    for (const stop of places[i])
       for (const edge of [low[i], high[i]])
         if (Math.abs(stop - edge - by) < Math.abs(best === null ? near : best - by)) best = stop - edge;
     if (best !== null) return best;
@@ -506,7 +541,8 @@ async function drop() {
       const shape = area().shapes.find((s) => s.name === done.name);
       await actHere("change_thing", { name: done.name, x: shape.x + x, y: shape.y + y, z: shape.z + z });
     }
-  } else if (done.place) await act("move_in_workshop", { key: done.name, ...done.place });
+  } else if (done.handle?.size) await resizeWood(done.handle, done.next);
+  else if (done.place) await act("move_in_workshop", { key: done.name, ...done.place });
   else if (done.next) await actHere("change_thing", changesTo(done.next));
   if (done.latest && done.latest.version > view.version) show(done.latest);
   redraw();
@@ -521,6 +557,38 @@ function changesTo(next) {
   return changes;
 }
 
+/** Make the design as big as it was pulled. The side across from the one that was pulled stays where it is. */
+function resizeWood({ axis, sign, size }, next) {
+  const { middle, back } = view.design.stand, grown = next.value - size.value;
+  if (!grown) return;
+  return changeSizes({ [size.name]: next.value }, next, axis === 0 ? { middle: middle + (sign * grown) / 2 } : axis === 1 && sign > 0 ? { back: back + grown } : {});
+}
+
+/** Ask for other sizes, and show how big it will be until it has been worked out. */
+async function changeSizes(sizes, box = null, stands = {}) {
+  resizing = box;
+  redraw();
+  const done = await act("change_sizes", { sizes, ...stands });
+  resizing = null;
+  if (done && !inView()) lookAtSizes();
+  redraw();
+  return done;
+}
+
+/** Look at the whole design, with room to pull its sides further out. */
+function lookAtSizes() {
+  look("wood");
+  zoom(0.75, [camera.width / 2 + (camera.width > 700 ? 125 : 0), camera.height / 2]);
+}
+/** Whether all of the design can be seen, beside the panel. */
+function inView() {
+  const { low, high } = view.design, left = camera.width > 700 ? 250 : 0;
+  return [low[0], high[0]].every((x) => [low[1], high[1]].every((y) => [low[2], high[2]].every((z) => {
+    const [across, down] = camera.flatten([x, y, z]);
+    return across > left && across < camera.width && down > 0 && down < camera.height;
+  })));
+}
+
 function startPull(event, handle) {
   event.preventDefault();
   const entry = thing(), from = [event.clientX, event.clientY];
@@ -529,7 +597,8 @@ function startPull(event, handle) {
   drag = { kind: "pull", handle, far: true, at: p };
   const move = (e) => {
     const [dx, dy] = [e.clientX - from[0], e.clientY - from[1]];
-    drag.next = pulled(entry, handle, (dx * along[0] + dy * along[1]) / size);
+    const by = (dx * along[0] + dy * along[1]) / size;
+    drag.next = handle.size ? pulledWood(handle, by) : pulled(entry, handle, by);
     drag.at = [p[0] + dx, p[1] + dy - 26];
     if (chosen.type === "shape") {
       const next = drag.next, ratio = ["width", "depth", "height"].map((f) => next[f] / entry[f]);
@@ -605,11 +674,11 @@ function choose(next) {
 
 function field(text, value, change, unit = "mm", step = 1) {
   const input = make("input", { type: "number", step: "any", value: round(value, 0.1).toFixed(1).replace(/\.0$/, "") });
-  const before = input.value;
+  input.dataset.sent = input.value; // So that a size is never sent twice, and showDetails can tell if one is half typed.
   input.addEventListener("change", () => {
     const number = input.valueAsNumber;
-    if (Number.isFinite(number) && input.value !== before) change(number);
-    else input.value = before;
+    if (!Number.isFinite(number)) input.value = input.dataset.sent;
+    else if (input.value !== input.dataset.sent) { input.dataset.sent = input.value; change(number); }
   });
   return make("label", { className: "field" }, make("span", {}, text), input, make("i", {}, unit));
 }
@@ -622,7 +691,9 @@ function gapField(wall, gap, change) {
 function showDetails() {
   const box = $("details"), open = document.activeElement;
   // Remember which box was being used, so that Tab still works after a change.
-  const place = box.contains(open) ? [...box.querySelectorAll("input,button")].indexOf(open) : -1;
+  const place = box.contains(open) ? [...box.querySelectorAll("input,select,button")].indexOf(open) : -1;
+  const typed = place >= 0 && open.type === "number" && open.value !== open.dataset.sent ? open.value : null;
+  if (typed !== null) open.dataset.sent = typed; // Taking the box away mustn't send what is only half typed.
   box.replaceChildren();
   box.hidden = !chosen;
   $("about").hidden = !chosen || chosen.type === "room" || inShop();
@@ -633,7 +704,16 @@ function showDetails() {
   else if (chosen.type === "kept") keptDetails(box);
   else thingDetails(box);
   $("about").textContent = `Your helper will know you have chosen: ${chosen.part || chosen.name || view.design?.name || ""}`;
-  if (place >= 0) box.querySelectorAll("input,button")[place]?.focus();
+  const now = place >= 0 && box.querySelectorAll("input,select,button")[place];
+  if (!now) return;
+  now.focus();
+  if (now.type !== "number") return;
+  if (typed === null || now.parentElement.textContent !== open.parentElement.textContent) { now.select(); return; }
+  // They began the next size while the last one was being worked out, so keep what they have typed. Browsers don't notice that it changed.
+  now.value = typed;
+  const send = () => now.dispatchEvent(new Event("change"));
+  now.addEventListener("blur", send);
+  now.addEventListener("keydown", (event) => { if (event.key === "Enter") send(); });
 }
 
 function roomDetails(box) {
@@ -770,7 +850,8 @@ function woodDetails(box) {
     return;
   }
   box.append(make("h3", {}, design.name));
-  for (const { name, value } of design.sizes) box.append(field(words(name), value, (next) => act("change_sizes", { sizes: { [name]: next } }), ""));
+  if (design.measured) measuredDetails(box, design.measured);
+  else for (const { name, value } of design.sizes) box.append(field(words(name), value, (next) => changeSizes({ [name]: next }), ""));
   const { middle, back, bottom, turn } = design.stand, gap = room.width - design.high[0];
   box.append(
     make("p", {}, make("b", {}, "Where it stands")),
@@ -781,6 +862,59 @@ function woodDetails(box) {
       make("button", { onclick: () => act("move_design", { turn: (turn + 270) % 360 }) }, "Turn"),
       make("button", { onclick: () => act("remove_design") }, "Remove")),
   );
+}
+
+// Choosing the sizes of a design that is made to measure.
+
+let woodFor = null; // What wood is being described for, if it is for a design.
+
+function measuredDetails(box, { choices, notes: worthKnowing }) {
+  const sizes = choices.filter((one) => one.kind === "size");
+  box.append(make("p", {}, "Type any size, or drag the red dots."));
+  for (const one of sizes) {
+    const whole = field(one.text, one.value, (value) => changeSizes({ [one.name]: value }));
+    whole.title = `${Math.ceil(one.least)} to ${Math.floor(one.most)} mm`;
+    box.append(whole);
+  }
+  // Say each range once, with everything that it is for.
+  const ranges = new Map();
+  for (const one of sizes) ranges.set(one.least + "-" + one.most, [...(ranges.get(one.least + "-" + one.most) || []), one]);
+  box.append(make("p", { className: "size" }, [...ranges.values()].map((alike) =>
+    `${words(alike.map((one) => one.text.toLowerCase()).join(" and "))}: ${Math.ceil(alike[0].least)} to ${Math.floor(alike[0].most)} mm.`).join(" ")));
+  for (const one of choices) if (one.kind === "count") box.append(countField(one)); else if (one.kind === "wood") box.append(woodField(one));
+  for (const text of worthKnowing) box.append(make("p", { className: "note" }, make("b", {}, "Good to know: "), `${text}.`));
+}
+
+/** A list to choose from. ``options`` are each [text, what choosing it does], and the one that is chosen does nothing. */
+function listField(text, options, now) {
+  const list = make("select", {}, ...options.map(([label], i) => make("option", { value: i }, label)));
+  list.value = now;
+  list.addEventListener("change", () => { const choose = options[list.value][1]; list.value = now; choose?.(); });
+  return make("label", { className: "choose" }, make("span", {}, text), list);
+}
+
+const countField = ({ text, name, value, given, options }) => listField(text, [
+  [given ? "Worked out for you" : `Worked out for you (${value})`, () => changeSizes({ [name]: null })],
+  ...options.map((one) => [one.text, () => changeSizes({ [name]: one.value })]),
+], given ? 1 + options.findIndex((one) => one.value === value) : 0);
+
+function woodField(one) {
+  const { text, name, thickness, width, length, section, options } = one;
+  const size = { [name]: length, ...(section ? { [section[0]]: thickness, [section[1]]: width } : {}) };
+  const now = options.findIndex(({ sizes }) => Object.entries(size).every(([key, value]) => Math.abs(sizes[key] - value) < 0.05));
+  return listField(text, [
+    ...(now < 0 ? [[`${exact(thickness)} × ${exact(width)} mm, ${exact(length / 1000)} m`, null]] : []),
+    ...options.map(({ name: wood, have, sizes }) => [`${wood}${have ? ` (you have ${have})` : ""}`, () => changeSizes(sizes)]),
+    [section ? "Another size…" : "Another length…", () => { describeWood({ thickness, width, length }); woodFor = one; }],
+  ], Math.max(0, now));
+}
+
+/** Use wood that has just been added to the workshop, if it was for the design. */
+function useWood({ text, name, section, thickness, width }, added) {
+  const found = view.design?.measured?.choices.find((one) => one.name === name)?.options.find((one) => one.name === added.name);
+  if (found) changeSizes(found.sizes);
+  else if (section) changeSizes({ [section[0]]: added.thickness, [section[1]]: added.width, [name]: added.length }); // It says why it can't.
+  else tell(`${added.name} is in your workshop now, but the ${text.toLowerCase()} has to be ${exact(thickness)} × ${exact(width)} mm pine.`);
 }
 
 // Rough ideas, to choose from before anything is designed.
@@ -895,7 +1029,7 @@ function showThings() {
   );
 }
 
-const some = (tool) => tool === "wood glue" ? "some" : tool.startsWith("F-") ? "an" : "a";
+const some = (tool) => tool === "wood glue" || tool.endsWith("s") ? "some" : tool.startsWith("F-") ? "an" : "a";
 /** A message for each tool that the design needs but the workshop doesn't have. */
 const missingTools = () => view.missing.map(({ text, tools }) => make("div", { className: "warn" },
   make("b", {}, "Missing tool: "), text,
@@ -1259,10 +1393,11 @@ function openDesigns() {
 }
 /** Close the box and look at the design, if it was loaded. */
 async function loadWith(name, args) {
-  if (!await act(name, args)) return;
+  if (!await act(name, args)) return false;
   $("designs-box").close();
   choose({ type: "wood" });
   look("corner");
+  return true;
 }
 function designCard({ key, name, look: looks, personal }) {
   const { card: whole, state } = card(name, `/api/design-picture?key=${encodeURIComponent(key)}&look=${looks}`, "");
@@ -1277,6 +1412,16 @@ function designCard({ key, name, look: looks, personal }) {
     } }, "Delete") : null));
   return whole;
 }
+function measuredCard({ key, name, about, look: looks }) {
+  const { card: whole, state } = card(name, `/api/design-picture?key=${encodeURIComponent(key)}&look=${looks}`, about);
+  whole.classList.add("owned");
+  state.append(make("div", { className: "row" }, make("button", { className: "main", ariaLabel: `Choose a size for ${name}`, onclick: async () => {
+    if (!await loadWith("load_design", { key })) return;
+    lookAtSizes();
+    $("details").querySelector("input")?.select(); // Ready to type how big it is.
+  } }, "Choose a size")));
+  return whole;
+}
 function showDesigns() {
   const now = JSON.stringify(view.designs);
   if (now === designsShown) return; // So that pictures don't flicker.
@@ -1285,8 +1430,9 @@ function showDesigns() {
   const mine = view.designs.filter((one) => one.personal);
   const personal = section("Personal designs", `${mine.length ? "" : "Nothing yet. “Save design” adds the one you are working on. "}Kept only on your computer, in ${view.personal_folder}`, ...mine.map(designCard),
     make("button", { className: "tool other", onclick: () => $("design-file").click() }, make("b", {}, "From a file…"), make("span", {}, "Such as one that someone sent you.")));
+  const measured = section("Made to measure", "Choose how big it is, and WoodTorch works out the rest.", ...view.made_to_measure.map(measuredCard));
   const examples = section("Example designs", "Load one as it is, then change its sizes to suit you.", ...view.designs.filter((one) => !one.personal).map(designCard));
-  $("designs-box").querySelector(".list").replaceChildren(...(mine.length ? [personal, examples] : [examples, personal]));
+  $("designs-box").querySelector(".list").replaceChildren(...(view.made_to_measure.length ? [measured] : []), ...(mine.length ? [personal, examples] : [examples, personal]));
   loadPictures();
 }
 for (const id of ["load-design", "load-first"]) $(id).addEventListener("click", openDesigns);
@@ -1340,12 +1486,13 @@ function nameWood() {
     ? `${kind === "pine" ? "" : `${kind} `}${common?.name ?? `${+width.toFixed(2)} x ${+thickness.toFixed(2)}`}, ${+(long / 1000).toFixed(2)} m` : "";
 }
 function describeWood(common) {
+  woodFor = null;
   $("wood-form").reset();
-  $("new-wood-title").textContent = common ? `Add ${common.name}` : "Add wood";
+  $("new-wood-title").textContent = common?.name ? `Add ${common.name}` : "Add wood";
   $("wood-kind").replaceChildren(...view.woods.map((w) => make("option", { value: w }, words(w))));
   $("wood-thickness").value = common?.thickness ?? "";
   $("wood-width").value = common?.width ?? "";
-  $("wood-length").value = 1800;
+  $("wood-length").value = common?.length ?? 1800;
   $("wood-problem").hidden = true;
   woodNamed = false;
   nameWood();
@@ -1376,6 +1523,7 @@ async function addSupplies(event, sort, action, numbers, args) {
     show(await send("/api/do", { name: action, arguments: args }));
     $(`new-${sort}-box`).close();
     showNew(sort, sort === "wood" ? { name: args.name } : { length: args.length, diameter: args.diameter });
+    if (sort === "wood" && woodFor) useWood(woodFor, args);
   } catch (error) {
     problem.textContent = error.message;
     problem.hidden = false;

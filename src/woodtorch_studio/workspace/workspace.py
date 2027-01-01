@@ -14,11 +14,12 @@ from woodtorch import render, workshop
 from woodtorch.cad import write_triangles
 from woodtorch.clamping import MOST_AT_ONCE
 from woodtorch.connections import Suitability
+from woodtorch.designs import WoodChoice, find_designs
 from woodtorch.guides import Workshop, board_item, piece_item, shortened, tool_item
 from woodtorch.instructions import instructions_html
 from woodtorch.mesh import vector
 from woodtorch.needs import missing_tools, screws_needed
-from woodtorch.plan import build_project, can_edit, edit_plan, plan_sizes, plan_text, read_plan
+from woodtorch.plan import build_project, can_edit, edit_plan, plan_sizes, plan_text, read_plan, renew_plan
 from woodtorch.project import Project
 from woodtorch.render import WHITE, Item, Scene
 from woodtorch.tools import TenonSaw
@@ -29,6 +30,8 @@ from woodtorch_studio.mcp import GUIDE
 from woodtorch_studio.workspace._action import _action
 from woodtorch_studio.workspace._bounds import _bounds
 from woodtorch_studio.workspace._built import _Built
+from woodtorch_studio.workspace._choices import _choices
+from woodtorch_studio.workspace._choices_in_words import _choices_in_words
 from woodtorch_studio.workspace._each import _each
 from woodtorch_studio.workspace._kept import _Kept
 from woodtorch_studio.workspace._mm import _mm
@@ -88,6 +91,8 @@ class Workspace:
             if self._file.exists():
                 self._state.update(json.loads(self._file.read_text(encoding="utf-8")))
                 tool_shelf.bring_up_to_date(self._state)
+                if self._state["plan"] is not None:
+                    self._state["plan"] = renew_plan(self._state["plan"])
         with self._reading(self._workshop_file):
             if self._workshop_file.exists():
                 saved = json.loads(self._workshop_file.read_text(encoding="utf-8"))
@@ -173,7 +178,7 @@ class Workspace:
             for other, names in hits.items()
         ]
         to_do = ""
-        if not project.joins:
+        if not (project.joins or project.tasks):
             to_do = "The pieces haven't been joined together yet."
         else:
             try:
@@ -439,6 +444,9 @@ class Workspace:
                     "fills_from": [round(v, 1) for v in low], "to": [round(v, 1) for v in high],
                     "as_a_sketch": scene.rough_shapes(built.project.parts),
                 }
+                measured = _choices(state["plan"], state["materials"])
+                if measured is not None:
+                    design |= {"can_change": _choices_in_words(measured), "good_to_know": measured["notes"]}
             chosen = set(state["chosen"].values())
             tools = [
                 {"name": e["name"], "kind": e["kind"], "in_use": e["name"] in chosen,
@@ -783,18 +791,23 @@ class Workspace:
             return self._summary(f"Saved. In the room it is {size} mm (left to right, front to back, up).")
 
     @_action(
-        "Change some of the design's named sizes, leaving the rest of the plan alone.",
-        {"sizes": {"type": "object"}}, ("sizes",), for_ai=False,  # AIs have edit_design.
+        "Change some of the design's named sizes, leaving the rest of the plan alone. For one that is made to measure, null has a size "
+        "worked out. It can move at the same time, such as when one side is pulled out and the other stays still.",
+        {"sizes": {"type": "object"}, "middle": _PLACE, "back": _PLACE}, ("sizes",), for_ai=False,  # AIs have edit_design.
     )
-    def change_sizes(self, sizes: dict) -> str:
+    def change_sizes(self, sizes: dict, **stands: float) -> str:
         with self._lock:
             state = self._copy()
             if state["plan"] is None:
                 raise ValueError("There is no design yet")
-            for name, value in sizes.items():
-                if name not in state["plan"].get("sizes", {}):
-                    raise ValueError(f"The design has no size called {name!r}")
-                state["plan"]["sizes"][name] = value
+            if "design" in state["plan"]:
+                state["plan"] = edit_plan(state["plan"], sizes=sizes)
+            else:
+                for name, value in sizes.items():
+                    if name not in state["plan"].get("sizes", {}):
+                        raise ValueError(f"The design has no size called {name!r}")
+                    state["plan"]["sizes"][name] = value
+            state["stand"].update(stands)
             self._commit_design(state)
             return self._summary("Changed the design.")
 
@@ -880,12 +893,28 @@ class Workspace:
         return self._open(plan)
 
     @_action(
-        "Load an example or personal design, replacing the one in the room. It is made with the tools in their own workshop.",
+        "Load an example or personal design, or one that is made to measure, replacing the one in the room. It is made with the tools in their own workshop.",
         {"key": {"type": "string"}}, ("key",), for_ai=False,
     )
     def load_design(self, key: str) -> str:
         with self._lock:
-            return self._open(copy.deepcopy(self._designs.find(key)))
+            plan = copy.deepcopy(self._designs.find(key))
+            if key.startswith("measure/"):
+                plan["sizes"] = self._their_wood(plan["design"])
+            return self._open(plan)
+
+    def _their_wood(self, design: str) -> dict[str, float]:
+        """The sizes that make a design from wood in the workshop, where any suits it."""
+        sizes: dict[str, float] = {}
+        for choice in find_designs()[design].choices:
+            for wood in supplies.woods_for(choice, self._state["materials"]) if isinstance(choice, WoodChoice) else ():
+                try:
+                    find_designs()[design].work_out(**sizes, **wood["sizes"])
+                except ValueError:
+                    continue  # It is too short, for example.
+                sizes |= wood["sizes"]
+                break
+        return sizes
 
     @_action(
         "Add the design to the person's own designs.",
@@ -921,7 +950,7 @@ class Workspace:
         """Put a design from elsewhere in the room."""
         with self._lock:
             state = self._copy()
-            state["plan"] = plan
+            state["plan"] = renew_plan(plan)
             try:
                 low, high = _bounds(self._make_project(state).parts)
             except ValueError as error:
@@ -1335,10 +1364,11 @@ class Workspace:
                         {"name": name, "value": sizes[name].item()}
                         for name, value in given.items() if not isinstance(value, str)
                     ],
+                    "measured": _choices(state["plan"], state["materials"]),
                     "parts": self._part_details(built),
                 }
                 items += [
-                    {"name": name, "group": "wood", "corners": part.corners.tolist()}
+                    {"name": name, "group": "wood", "corners": part.corners.tolist(), **scene.part_solids(part)}
                     for name, part in built.parts.items()
                 ]
             return {
@@ -1353,6 +1383,7 @@ class Workspace:
                     {"key": key, "name": plan["name"], "personal": self._designs.is_personal(key), "look": hashlib.sha256(plan_text(plan).encode()).hexdigest()[:12]}
                     for key, plan in self._designs.plans.items()
                 ],
+                "made_to_measure": [{"key": f"measure/{name}", "name": one.title, "about": one.about, "look": name} for name, one in find_designs().items()],
                 "personal_folder": str(self._designs.folder),
                 "problems": built.problems, "to_do": built.to_do, "advice": built.advice,
                 "missing": [{"text": str(one), "tools": one.tools} for one in built.missing],
