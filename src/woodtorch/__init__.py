@@ -1,8 +1,8 @@
 """Design woodworking projects by applying realistic tools to boards."""
 
-from woodtorch.board import Board, Lap
+from woodtorch.board import Board
 from woodtorch.connections import Advice, Glue, Joint, Screw, Suitability, combine_glue, combine_glue_and_screws
-from woodtorch.cuts import Cut, Practicality, cut_lap
+from woodtorch.cuts import Cut, Practicality
 from woodtorch.instructions import instructions_html, save_instructions
 from woodtorch.needs import Missing, Supplies, missing_tools
 from woodtorch.operation import Operation
@@ -26,7 +26,6 @@ __all__ = [
     "FoldingWorkbench",
     "Glue",
     "Joint",
-    "Lap",
     "Missing",
     "Operation",
     "Pine",
@@ -54,7 +53,6 @@ __all__ = [
     "combine_glue",
     "combine_glue_and_screws",
     "contacts",
-    "cut_lap",
     "evaluate",
     "instructions_html",
     "missing_tools",

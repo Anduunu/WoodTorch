@@ -117,7 +117,7 @@ See [operations.md](operations.md) for what each operation does.
 | Operation | Has gradients | Has none |
 | --- | --- | --- |
 | [Cut](#cut) | Every size, angle and volume of both pieces | `advice.rating`: it only jumps between ratings |
-| Lap | `volume`, corners and faces of the L-shaped board, from the lap's `length` and `depth` | Whether the lap fits |
+| Cut with a `depth` | `volume` of both pieces, and the corners and faces of an L-shaped board, from each cut's `at` and the kerf | Each cut's `depth`, once two cuts meet: they must meet exactly, so `at` decides the shape |
 | [Place](#place) | Corners and faces | `contacts`: faces either touch or they don't |
 | [Glue](#glue-and-screw) | | `advice.rating`, for one pair of faces or all of them: it only jumps between ratings |
 | [Screw](#glue-and-screw) | `params`, which are the numbers you gave | `advice.rating` |

@@ -7,8 +7,7 @@ millimetres and angles in degrees. Every number is a PyTorch tensor, shown here 
 
 | Operation | Takes | Gives | Changes the wood? |
 | --- | --- | --- | --- |
-| [Cut](#cut) | 1 `Board` and where to cut it | 2 new `Board`s | Yes |
-| [Lap](#lap) | 1 `Board` and the block to remove | 1 new `Board`, which is L-shaped | Yes |
+| [Cut](#cut) | 1 `Board`, where to cut it, and how deep if it stops part way | 2 new `Board`s, or 1 if nothing falls off | Yes |
 | [Glue](#glue) | 2 `PlacedBoard`s, and a face of each or every face that touches | 1 `Joint` for each pair of faces | No |
 | [Screw](#screw) | 2 `PlacedBoard`s, a face of each and a point | 1 `Joint` | No |
 
@@ -21,7 +20,7 @@ drilling, aren't operations. They are worked out from cuts, glue and screws.
 
 Every operation starts from a `Board`. Its shape is five numbers: `length`, `width`, `thickness`,
 `start_angle` and `end_angle`. The corners and the six faces are worked out from them. A board with
-[laps](#lap) has those too.
+cuts that stopped part way has its laps and slots too.
 
 <details>
 <summary><b>The five numbers and six faces</b></summary>
@@ -35,7 +34,7 @@ towards the end as it crosses the board, and more than 90 leans back towards the
 
 ## Cut
 
-Saw straight through a board, across it or along it. Every cut here can really be made. Those with a hand saw are
+Saw a board, across it or along it. Every cut here can really be made. Those with a hand saw are
 shown on a bench, held as WoodTorch works out, and those with a band saw are against its fence.
 
 <details>
@@ -49,11 +48,13 @@ A `Cut` says where the line is, using the names of the board's faces:
 | `measured_from` | The face to measure from. The cut runs level with it |
 | `at` | How far the line is from that face |
 | `angle` | 90 is square. Only cuts across the board, through its top or bottom, can have another angle |
+| `depth` | How far in the saw goes before it stops. Leave it out to go right through |
+| `waste` | The side that the kerf comes out of. Unless you say otherwise, the side that you didn't measure |
 
 `saw.cut(board, at=350)` is a short way to write the most common one, `Cut(into="top", measured_from="start", at=350)`.
 
-The first board returned is on the side that you measured from, and is exactly the size asked for. The kerf, which
-is the wood turned to sawdust, comes out of the other one. Both keep their faces' names, and their grain still
+The first board returned is the one you keep, and is exactly the size asked for. The kerf, which is the wood turned to
+sawdust, comes out of the other one. Both keep their faces' names, and their grain still
 runs along `length`.
 
 A cut doesn't say how the wood is held. That is worked out from the tools that you have.
@@ -94,8 +95,8 @@ piece, offcut = saw.cut(board, at=350)
 | --- | --- |
 | `kind` | `"saw_cut"` |
 | `inputs` | (`board`,) |
-| `faces`: into, measured_from | `('top', 'start')` |
-| `params`: at, angle, kerf | `(350, 90, 0.5)` |
+| `faces`: into, measured_from, waste | `('top', 'start', 'end')` |
+| `params`: at, angle, kerf, depth | `(350, 90, 0.5, 20)` |
 
 </details>
 
@@ -124,8 +125,8 @@ sloping, rest = saw.cut(board, at=350, angle=120)
 | --- | --- |
 | `kind` | `"saw_cut"` |
 | `inputs` | (`board`,) |
-| `faces`: into, measured_from | `('top', 'start')` |
-| `params`: at, angle, kerf | `(350, 120, 0.5)` |
+| `faces`: into, measured_from, waste | `('top', 'start', 'end')` |
+| `params`: at, angle, kerf, depth | `(350, 120, 0.5, 20)` |
 
 An angled saw takes more than its kerf from the edge: `kerf / sin(angle)`, which is
 0.577 here.
@@ -161,8 +162,8 @@ tail, body = saw.cut(board, Cut(into="top", measured_from="end", at=200))
 | --- | --- |
 | `kind` | `"saw_cut"` |
 | `inputs` | (`board`,) |
-| `faces`: into, measured_from | `('top', 'end')` |
-| `params`: at, angle, kerf | `(200, 90, 0.5)` |
+| `faces`: into, measured_from, waste | `('top', 'end', 'start')` |
+| `params`: at, angle, kerf, depth | `(200, 90, 0.5, 20)` |
 
 </details>
 
@@ -193,8 +194,8 @@ strip, wider = saw.cut(board, Cut(into="top", measured_from="reference_edge", at
 | --- | --- |
 | `kind` | `"saw_cut"` |
 | `inputs` | (`board`,) |
-| `faces`: into, measured_from | `('top', 'reference_edge')` |
-| `params`: at, angle, kerf | `(40, 90, 0.5)` |
+| `faces`: into, measured_from, waste | `('top', 'reference_edge', 'far_edge')` |
+| `params`: at, angle, kerf, depth | `(40, 90, 0.5, 20)` |
 
 The sawn faces are long grain, so they glue well.
 
@@ -227,8 +228,8 @@ near, beyond = saw.cut(sloping, Cut(into="top", measured_from="reference_edge", 
 | --- | --- |
 | `kind` | `"saw_cut"` |
 | `inputs` | (`sloping`,) |
-| `faces`: into, measured_from | `('top', 'reference_edge')` |
-| `params`: at, angle, kerf | `(40, 90, 0.5)` |
+| `faces`: into, measured_from, waste | `('top', 'reference_edge', 'far_edge')` |
+| `params`: at, angle, kerf, depth | `(40, 90, 0.5, 20)` |
 
 Both strips keep the sloping end, so they are different lengths. `length` is always along a board's own reference
 edge, and for `beyond` that is the sawn one.
@@ -266,8 +267,8 @@ narrow, wide = band_saw.cut(board, Cut(into="top", measured_from="reference_edge
 | --- | --- |
 | `kind` | `"saw_cut"` |
 | `inputs` | (`board`,) |
-| `faces`: into, measured_from | `('top', 'reference_edge')` |
-| `params`: at, angle, kerf | `(40, 90, 1)` |
+| `faces`: into, measured_from, waste | `('top', 'reference_edge', 'far_edge')` |
+| `params`: at, angle, kerf, depth | `(40, 90, 1, 20)` |
 
 This is the same cut as with the tenon saw, but the band saw's kerf is wider, so `wide` is a little smaller. The fence
 goes up to 300 mm from the blade, and wood up to 150 mm thick fits under the guides.
@@ -305,8 +306,8 @@ lower, upper = band_saw.cut(board, Cut(into="far_edge", measured_from="bottom", 
 | --- | --- |
 | `kind` | `"saw_cut"` |
 | `inputs` | (`board`,) |
-| `faces`: into, measured_from | `('far_edge', 'bottom')` |
-| `params`: at, angle, kerf | `(10, 90, 1)` |
+| `faces`: into, measured_from, waste | `('far_edge', 'bottom', 'top')` |
+| `params`: at, angle, kerf, depth | `(10, 90, 1, 90)` |
 
 A tenon saw can't do this, because its stiff back stops it and nothing would be left to hold.
 
@@ -406,7 +407,6 @@ A `Project` refuses a cut that nothing can hold the wood for. If other tools cou
 <details>
 <summary><b>What cuts can't do yet</b></summary>
 
-- Stop part of the way through, except to cut a block from the end of a board. See [Lap](#lap).
 - Go through a board that has a lap in it. Cut it to size first, then cut its laps.
 - Make a board thinner with a hand saw. This cut goes right through from the start, which leaves nothing below it to hold the wood by. Buy wood that is already the right size. A band saw can do it, but
   has no instructions yet.
@@ -416,57 +416,134 @@ A `Project` refuses a cut that nothing can hold the wood for. If other tools cou
 
 </details>
 
-## Lap
-
-Cut a block out of the end of a board, so that it is L-shaped.
+**Stopping part way.** With a `depth`, the same cut stops inside the board. Two that meet make half of a half-lap joint.
 
 <details>
-<summary><b>Cut a lap in the end of a board</b></summary>
+<summary><b>Cut a half-lap with a tenon saw</b></summary>
 
-A `Lap` is a block missing from the end of a board, which makes it L-shaped. Two boards with laps that match fit
-together flush, as a half-lap joint.
+A `Cut` with a `depth` stops part way. Two of these that meet take a block off the end of a board, which leaves it L-shaped. The **shoulder** goes across the board,
+and the **cheek** goes into its end:
 
 ```python
-from woodtorch import Board, Lap, cut_lap
+from woodtorch import Board, Cut
 
 square = Board(length=300, width=40, thickness=40, wood="pine")
-lapped = cut_lap(square, Lap(end="start", into="top", length=40, depth=20))
+shoulder = Cut(into="top", measured_from="start", at=40, depth=20, waste="start")
+cheek = Cut(into="start", measured_from="bottom", at=20, depth=40)
+
+slotted, _ = saw.cut(square, shoulder)
+lapped, waste = saw.cut(slotted, cheek)
 ```
 
-<img src="operations/lap-before.svg" alt="A board with a block marked at its start" width="49%">
-<img src="operations/lap-after.svg" alt="The L-shaped board, with its new faces named" width="49%">
+<img src="operations/tenon-shoulder.svg" alt="A tenon saw cutting the shoulder, with the board flat on a bench" width="49%">
+<img src="operations/tenon-cheek.svg" alt="A tenon saw cutting the cheek, with the board standing in a bench's jaws" width="49%">
+<img src="operations/lap-pieces.svg" alt="The L-shaped board and the block that fell off" width="49%">
+<img src="operations/lap-faces.svg" alt="The L-shaped board, with its new faces named" width="49%">
 
-|  | `square` | `lapped` |
+|  | `square` | `slotted` | `lapped` | `waste` |
+| --- | --- | --- | --- | --- |
+| `length` | 300 | 300 | 300 | 39.5 |
+| `width` | 40 | 40 | 40 | 40 |
+| `thickness` | 40 | 40 | 40 | 19.5 |
+| `start_angle` | 90 | 90 | 90 | 90 |
+| `end_angle` | 90 | 90 | 90 | 90 |
+| `wood` | pine | pine | pine | pine |
+| `laps` | none | none | `Lap("start", "top", 40, 20)` | none |
+| `slots` | 0 | 1 | 0 | 0 |
+| `made_by` | None | `"saw_cut"` of `square`, output 0 | `"saw_cut"` of `slotted`, output 0 | `"saw_cut"` of `slotted`, output 1 |
+| *worked out:* `far_length` | 300 | 300 | 300 | 39.5 |
+
+| `Operation` | Shoulder | Cheek |
 | --- | --- | --- |
-| `length` | 300 | 300 |
-| `width` | 40 | 40 |
-| `thickness` | 40 | 40 |
-| `start_angle` | 90 | 90 |
-| `end_angle` | 90 | 90 |
-| `wood` | pine | pine |
-| `laps` | none | `Lap("start", "top", 40, 20)` |
-| `made_by` | None | `"lap"` of `square`, output 0 |
-| *worked out:* `far_length` | 300 | 300 |
+| `kind` | `"saw_cut"` | `"saw_cut"` |
+| `inputs` | (`square`,) | (`slotted`,) |
+| `faces`: into, measured_from, waste | `('top', 'start', 'start')` | `('start', 'bottom', 'top')` |
+| `params`: at, angle, kerf, depth | `(40, 90, 0.5, 20)` | `(20, 90, 0.5, 40)` |
 
-| `Operation` | Value |
-| --- | --- |
-| `kind` | `"lap"` |
-| `inputs` | (`square`,) |
-| `faces`: end, into | `('start', 'top')` |
-| `params`: length, depth | `(40, 20)` |
+- **The first cut** leaves a slot, and nothing falls off, so its second result is `None`.
+- **The second cut** meets it, so the block between them falls off.
+- **Kerf:** it comes out of the side called `waste`. That is usually the side that you didn't measure. The shoulder is
+  measured from the end that falls off, so it has to say so.
+- **Holding:** the board lies flat for the shoulder, held in two places. For the cheek it stands in a folding workbench's
+  jaws, with 50 mm showing. More than 4 times its thickness would wobble, so that is refused.
+- **Length:** the cheek is as deep as the lap is long, and a tenon saw stops at 70 mm.
+- **Finish:** real saws leave the cheek rough, so it is pared flat with a chisel. That doesn't change these numbers.
+  Chisels are planned.
+
+</details>
+
+<details>
+<summary><b>Cut a half-lap with a band saw</b></summary>
+
+These are the same two cuts, but into the bottom, to fit the board above. The board stands on its edge and is pushed
+into the blade, then pulled back:
+
+```python
+band_slotted, _ = band_saw.cut(square, Cut(into="bottom", measured_from="start", at=40, depth=20, waste="start"))
+band_lapped, band_waste = band_saw.cut(band_slotted, Cut(into="start", measured_from="top", at=20, depth=40))
+```
+
+<img src="operations/band-shoulder.svg" alt="A band saw cutting the shoulder, with the board's end against the fence" width="49%">
+<img src="operations/band-cheek.svg" alt="A band saw cutting the cheek, with the board's side against the fence" width="49%">
+
+|  | `square` | `band_slotted` | `band_lapped` | `band_waste` |
+| --- | --- | --- | --- | --- |
+| `length` | 300 | 300 | 300 | 39 |
+| `width` | 40 | 40 | 40 | 40 |
+| `thickness` | 40 | 40 | 40 | 19 |
+| `start_angle` | 90 | 90 | 90 | 90 |
+| `end_angle` | 90 | 90 | 90 | 90 |
+| `wood` | pine | pine | pine | pine |
+| `laps` | none | none | `Lap("start", "bottom", 40, 20)` | none |
+| `slots` | 0 | 1 | 0 | 0 |
+| `made_by` | None | `"saw_cut"` of `square`, output 0 | `"saw_cut"` of `band_slotted`, output 0 | `"saw_cut"` of `band_slotted`, output 1 |
+| *worked out:* `far_length` | 300 | 300 | 300 | 39 |
+
+| `Operation` | Shoulder | Cheek |
+| --- | --- | --- |
+| `kind` | `"saw_cut"` | `"saw_cut"` |
+| `inputs` | (`square`,) | (`band_slotted`,) |
+| `faces`: into, measured_from, waste | `('bottom', 'start', 'start')` | `('start', 'top', 'bottom')` |
+| `params`: at, angle, kerf, depth | `(40, 90, 1, 20)` | `(20, 90, 1, 40)` |
+
+| | Tenon saw | Band saw |
+| --- | --- | --- |
+| Block that falls off | 39.5 x 40 x 19.5 mm | 39 x 40 x 19 mm |
+| Longest lap | 70 mm | No limit from the blade |
+| Widest board | No limit from the blade | 150 mm, because it stands on its edge |
+| Convenience for the cheek | 1, GOOD | 3, GOOD |
+
+Both laps are exactly the size asked for, because the band saw's wider kerf only comes out of the waste. So a board
+from each saw still fits together. `rank_saws` chooses between them, as it does for any cut.
+
+**Staying safe:** Keep your fingers out of line with the blade, and use a push stick near the end of the cut. Wear eye protection, but no gloves or loose sleeves. Read the machine's manual first.
+
+**Can't do yet:** check that fingers stay clear, or say when to use a push stick.
+
+</details>
+
+<details>
+<summary><b>How an L-shaped board is stored</b></summary>
 
 - **The sizes stay those of the whole board.** `laps` says what is missing, and `volume` leaves it out:
   480000 mm³ becomes 448000 mm³.
 - **New faces:** the cheek is the wide one and the shoulder is the step. The two faces beside the lap are now
   L-shaped, so each is in two parts, such as `reference_edge` and `reference_edge_at_start`.
-- **Kerf:** it comes out of the block, which is all waste, so what is left is exactly the size you asked for.
+- **Slots** are cuts that haven't met another. They count towards `volume`, but are too thin to change the faces.
 - A lap can go into the top, the bottom or either edge, and each end of a board can have one.
 
-**This says what is cut, not how.** There are several ways, and all of them end with a chisel.
-[half-laps.md](half-laps.md) lists them in order, with what each needs and where that came from.
+</details>
 
-**Can't do yet:** laps in the middle of a board or in a sloping end, or go in a `Project`, because there are no
-instructions for cutting one.
+<details>
+<summary><b>What cuts with a depth can't do yet</b></summary>
+
+- Make a lap in the middle of a board, or in a sloping end.
+- Stop part way along a board, for a groove.
+- Say how to hold a board on its edge, for a hand-sawn lap into an edge.
+- Go in a `Project`, because there are no instructions for them.
+
+There are other ways to cut a half-lap. [half-laps.md](half-laps.md) lists them in order, with what each needs and
+where that came from.
 
 </details>
 
@@ -536,16 +613,12 @@ none can reach.
 <details>
 <summary><b>Glue a half-lap, where several faces touch</b></summary>
 
-These are two L-shaped boards, both cut from `square` in [Lap](#lap). The leg's lap goes into its bottom, so it drops
-onto the rail's:
+These are the two L-shaped boards from [Cut](#cut). The rail was cut with a tenon saw and the leg
+with a band saw. The leg's lap goes into its bottom, so it drops onto the rail's:
 
 ```python
 lap_rail = PlacedBoard(lapped)
-lap_leg = PlacedBoard(
-    cut_lap(square, Lap(end="start", into="bottom", length=40, depth=20)),
-    position=(40, 0, 0),
-    rotation=rotation("z", 90),
-)
+lap_leg = PlacedBoard(band_lapped, position=(40, 0, 0), rotation=rotation("z", 90))
 ```
 
 `join_all` finds every pair of faces that touch and glues them all. `combine_glue` then judges them together:

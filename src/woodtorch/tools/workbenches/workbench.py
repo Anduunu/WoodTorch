@@ -11,6 +11,7 @@ class Workbench(Tool):
     top_length: float
     top_width: float
     top_thickness: float
+    jaws_open: float = 0.0  # How far its jaws open, to stand wood in. 0 means that it has none.
     kept = "floor"
     max_work_height = 400.0  # Anything taller is awkward to reach on a bench.
     sizes = {

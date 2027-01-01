@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from woodtorch.guides.benches.bench_height import bench_height
+from woodtorch.holding import bench_height
 from woodtorch.tools import Workbench
 
 _LEVEL = 5.0  # How closely the heights of two benches must match to share the work.

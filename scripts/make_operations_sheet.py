@@ -8,6 +8,10 @@ The sheet runs its own snippets, so its numbers are what WoodTorch really gives.
 has the code, pictures from the real geometry and CAD models, and the data before and after.
 """
 
+# TODO: The sheet is getting long. Let people filter it by tool, such as a tenon saw, and by kind of cut, such as a shoulder.
+# GitHub can't run a filter in a Markdown file, so this probably needs a page of its own, or a sheet for each tool. Giving
+# each ``fold`` its tools and kind of cut would come first.
+
 import base64
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -19,7 +23,7 @@ from woodtorch import BandSaw, Board, PlacedBoard, Project, rank_saws, rotation
 from woodtorch.clamping import shared_area
 from woodtorch.connections import Joint
 from woodtorch.cuts import Cut, cut_depth
-from woodtorch.guides import GLUE, Action, axes, board_item, hold_items, lean, make_cards, tool_item, wood
+from woodtorch.guides import GLUE, Action, axes, board_item, facing, hold_items, lean, make_cards, stood_up, tool_item, wood
 from woodtorch.guides.drawing._tip import _tip
 from woodtorch.guides.drawing._wavy_line import _wavy_line
 from woodtorch.holding import Hold, first_hold, nowhere_to_hold
@@ -93,11 +97,20 @@ toolbox = Toolbox(bench=Table(), other_benches=(FoldingWorkbench(),))
 hold = first_hold(board, Cut(into="top", measured_from="start", at=350), toolbox)
 """
 
-LAPPING = """
-from woodtorch import Board, Lap, cut_lap
+LAP_TENON = """
+from woodtorch import Board, Cut
 
 square = Board(length=300, width=40, thickness=40, wood="pine")
-lapped = cut_lap(square, Lap(end="start", into="top", length=40, depth=20))
+shoulder = Cut(into="top", measured_from="start", at=40, depth=20, waste="start")
+cheek = Cut(into="start", measured_from="bottom", at=20, depth=40)
+
+slotted, _ = saw.cut(square, shoulder)
+lapped, waste = saw.cut(slotted, cheek)
+"""
+
+LAP_BAND = """
+band_slotted, _ = band_saw.cut(square, Cut(into="bottom", measured_from="start", at=40, depth=20, waste="start"))
+band_lapped, band_waste = band_saw.cut(band_slotted, Cut(into="start", measured_from="top", at=20, depth=40))
 """
 
 PLACE = """
@@ -126,11 +139,7 @@ screwed = Screw(length=50, diameter=4).join(leg, "bottom", rail, "top", at=(20, 
 
 HALF_LAP = """
 lap_rail = PlacedBoard(lapped)
-lap_leg = PlacedBoard(
-    cut_lap(square, Lap(end="start", into="bottom", length=40, depth=20)),
-    position=(40, 0, 0),
-    rotation=rotation("z", 90),
-)
+lap_leg = PlacedBoard(band_lapped, position=(40, 0, 0), rotation=rotation("z", 90))
 """
 
 GLUING_LAP = """
@@ -198,7 +207,7 @@ class Words:
 def run_snippets() -> dict:
     """Everything that the snippets make, by name."""
     made: dict = {}
-    for snippet in (CUT, ANGLED, FROM_END, LENGTHWAYS, SLOPING_STRIPS, BAND_SAW, THINNER, ADVICE, RANKING, HOLDING_WOOD, LAPPING, PLACE, GLUING, SCREWING, HALF_LAP, GLUING_LAP, SCREWING_LAP, HELPING):
+    for snippet in (CUT, ANGLED, FROM_END, LENGTHWAYS, SLOPING_STRIPS, BAND_SAW, THINNER, ADVICE, RANKING, HOLDING_WOOD, LAP_TENON, LAP_BAND, PLACE, GLUING, SCREWING, HALF_LAP, GLUING_LAP, SCREWING_LAP, HELPING):
         exec(snippet, made)
     return made
 
@@ -206,8 +215,8 @@ def run_snippets() -> dict:
 def hold_for(made: dict, piece: Board) -> Hold:
     """How the wood is held for the cut that made this piece."""
     cut = piece.made_by
-    at, angle, _ = cut.params
-    return first_hold(cut.inputs[0], Cut(*cut.faces, at, angle), made["toolbox"])
+    at, angle, *_ = cut.params
+    return first_hold(cut.inputs[0], Cut(*cut.faces[:2], at, angle), made["toolbox"])
 
 
 def helping_actions(project: Project) -> dict[str, Action]:
@@ -243,6 +252,7 @@ def boards_table(boards: dict[str, Board], names: dict[Board, str]) -> str:
     if any(b.laps for b in boards.values()):
         laps = lambda b: ", ".join(f'`Lap("{one.end}", "{one.into}", {show(one.length)}, {show(one.depth)})`' for one in b.laps)
         rows.append(["`laps`", *(laps(b) or "none" for b in boards.values())])
+        rows.append(["`slots`", *(str(len(b.slots)) for b in boards.values())])
 
     def origin(board: Board) -> str:
         made = board.made_by
@@ -260,13 +270,14 @@ def fold(title: str, text: str) -> str:
     return f"<details>\n<summary><b>{title}</b></summary>\n\n{text.strip()}\n\n</details>"
 
 
-def cut_table(piece: Board, names: dict[Board, str]) -> str:
-    cut = piece.made_by
-    return table(["`Operation`", "Value"], [
-        ["`kind`", f'`"{cut.kind}"`'],
-        ["`inputs`", f"({names[cut.inputs[0]]},)"],
-        ["`faces`: into, measured_from", f"`{cut.faces}`"],
-        ["`params`: at, angle, kerf", f"`{show(cut.params)}`"],
+def cut_table(pieces: list[Board], names: dict[Board, str], titles: tuple[str, ...] = ("Value",)) -> str:
+    """The record of the cut that made each of these."""
+    cuts = [piece.made_by for piece in pieces]
+    return table(["`Operation`", *titles], [
+        ["`kind`", *(f'`"{cut.kind}"`' for cut in cuts)],
+        ["`inputs`", *(f"({names[cut.inputs[0]]},)" for cut in cuts)],
+        ["`faces`: into, measured_from, waste", *(f"`{cut.faces}`" for cut in cuts)],
+        ["`params`: at, angle, kerf, depth", *(f"`{show(cut.params)}`" for cut in cuts)],
     ])
 
 
@@ -282,7 +293,7 @@ def joint_table(joint: Joint, params: str, parts: str = "(`leg`, `rail`)") -> st
 
 
 def write_sheet(made: dict) -> str:
-    cuts = ("board", "piece", "offcut", "sloping", "rest", "tail", "body", "strip", "wider", "near", "beyond", "narrow", "wide", "lower", "upper", "square", "lapped")
+    cuts = ("board", "piece", "offcut", "sloping", "rest", "tail", "body", "strip", "wider", "near", "beyond", "narrow", "wide", "lower", "upper", "square", "slotted", "lapped", "waste", "band_slotted", "band_lapped", "band_waste")
     boards = {name: made[name] for name in cuts}
     names = {board: f"`{name}`" for name, board in boards.items()}
     saw = made["saw"]
@@ -313,12 +324,14 @@ A `Cut` says where the line is, using the names of the board's faces:
     ["`measured_from`", "The face to measure from. The cut runs level with it"],
     ["`at`", "How far the line is from that face"],
     ["`angle`", "90 is square. Only cuts across the board, through its top or bottom, can have another angle"],
+    ["`depth`", "How far in the saw goes before it stops. Leave it out to go right through"],
+    ["`waste`", "The side that the kerf comes out of. Unless you say otherwise, the side that you didn't measure"],
 ])}
 
 `saw.cut(board, at=350)` is a short way to write the most common one, `Cut(into="top", measured_from="start", at=350)`.
 
-The first board returned is on the side that you measured from, and is exactly the size asked for. The kerf, which
-is the wood turned to sawdust, comes out of the other one. Both keep their faces' names, and their grain still
+The first board returned is the one you keep, and is exactly the size asked for. The kerf, which is the wood turned to
+sawdust, comes out of the other one. Both keep their faces' names, and their grain still
 runs along `length`.
 
 A cut doesn't say how the wood is held. That is worked out from the tools that you have.
@@ -335,7 +348,7 @@ A cut doesn't say how the wood is held. That is worked out from the tools that y
 
 **The record of the cut**, which both new boards share as `made_by`
 
-{cut_table(made["piece"], names)}
+{cut_table([made["piece"]], names)}
 """)
 
     angled = fold("Across the board, at an angle", f"""
@@ -345,7 +358,7 @@ A cut doesn't say how the wood is held. That is worked out from the tools that y
 
 {pick("board", "sloping", "rest")}
 
-{cut_table(made["sloping"], names)}
+{cut_table([made["sloping"]], names)}
 
 An angled saw takes more than its kerf from the edge: `kerf / sin(angle)`, which is
 {show(sloped.params[2] / torch.sin(torch.deg2rad(sloped.params[1])))} here.
@@ -360,7 +373,7 @@ Use this when the piece you want is at the end of the board.
 
 {pick("board", "tail", "body")}
 
-{cut_table(made["tail"], names)}
+{cut_table([made["tail"]], names)}
 """)
 
     lengthways = fold("Along the board, to make it narrower", f"""
@@ -372,7 +385,7 @@ Woodworkers call this a rip cut. This one is hard with a tenon saw, as [the saw'
 
 {pick("board", "strip", "wider")}
 
-{cut_table(made["strip"], names)}
+{cut_table([made["strip"]], names)}
 
 The sawn faces are long grain, so they glue well.
 """)
@@ -386,7 +399,7 @@ This cuts `sloping`, from the angled example, along its length.
 
 {pick("sloping", "near", "beyond")}
 
-{cut_table(made["near"], names)}
+{cut_table([made["near"]], names)}
 
 Both strips keep the sloping end, so they are different lengths. `length` is always along a board's own reference
 edge, and for `beyond` that is the sawn one.
@@ -402,7 +415,7 @@ measure from slides along the fence, which is locked {show(made["narrow"].width)
 
 {pick("board", "narrow", "wide")}
 
-{cut_table(made["narrow"], names)}
+{cut_table([made["narrow"]], names)}
 
 This is the same cut as with the tenon saw, but the band saw's kerf is wider, so `wide` is a little smaller. The fence
 goes up to {made["band_saw"].fence_reach:g} mm from the blade, and wood up to {made["band_saw"].max_thickness:g} mm thick fits under the guides.
@@ -421,7 +434,7 @@ Woodworkers call this resawing. The board stands on its edge, with its bottom ag
 
 {pick("board", "lower", "upper")}
 
-{cut_table(made["lower"], names)}
+{cut_table([made["lower"]], names)}
 
 A tenon saw can't do this, because its stiff back stops it and nothing would be left to hold.
 """)
@@ -494,7 +507,6 @@ A `Project` refuses a cut that nothing can hold the wood for. If other tools cou
 """)
 
     limits = fold("What cuts can't do yet", f"""
-- Stop part of the way through, except to cut a block from the end of a board. See [Lap](#lap).
 - Go through a board that has a lap in it. Cut it to size first, then cut its laps.
 - Make a board thinner with a hand saw. {nowhere_to_hold(Cut("start", "bottom", 10))}. A band saw can do it, but
   has no instructions yet.
@@ -503,33 +515,77 @@ A `Project` refuses a cut that nothing can hold the wood for. If other tools cou
   others yet, so a project refuses them.
 """)
 
-    lapping = fold("Cut a lap in the end of a board", f"""
-A `Lap` is a block missing from the end of a board, which makes it L-shaped. Two boards with laps that match fit
-together flush, as a half-lap joint.
+    upright = first_hold(made["slotted"], made["cheek"], made["toolbox"]).upright
+    lap_tenon = fold("Cut a half-lap with a tenon saw", f"""
+A `Cut` with a `depth` stops part way. Two of these that meet take a block off the end of a board, which leaves it L-shaped. The **shoulder** goes across the board,
+and the **cheek** goes into its end:
 
-{code(LAPPING)}
+{code(LAP_TENON)}
 
-{pictures(("lap-before", "A board with a block marked at its start"), ("lap-after", "The L-shaped board, with its new faces named"))}
+{pictures(("tenon-shoulder", "A tenon saw cutting the shoulder, with the board flat on a bench"), ("tenon-cheek", "A tenon saw cutting the cheek, with the board standing in a bench's jaws"))}
+{pictures(("lap-pieces", "The L-shaped board and the block that fell off"), ("lap-faces", "The L-shaped board, with its new faces named"))}
 
-{pick("square", "lapped")}
+{pick("square", "slotted", "lapped", "waste")}
 
-{table(["`Operation`", "Value"], [
-    ["`kind`", '`"lap"`'], ["`inputs`", "(`square`,)"], ["`faces`: end, into", f"`{made['lapped'].made_by.faces}`"],
-    ["`params`: length, depth", f"`{show(made['lapped'].made_by.params)}`"],
-])}
+{cut_table([made["slotted"], made["lapped"]], names, ("Shoulder", "Cheek"))}
 
+- **The first cut** leaves a slot, and nothing falls off, so its second result is `None`.
+- **The second cut** meets it, so the block between them falls off.
+- **Kerf:** it comes out of the side called `waste`. That is usually the side that you didn't measure. The shoulder is
+  measured from the end that falls off, so it has to say so.
+- **Holding:** the board lies flat for the shoulder, held in two places. For the cheek it stands in a folding workbench's
+  jaws, with {upright:g} mm showing. More than 4 times its thickness would wobble, so that is refused.
+- **Length:** the cheek is as deep as the lap is long, and a tenon saw stops at {made["saw"].max_depth:g} mm.
+- **Finish:** real saws leave the cheek rough, so it is pared flat with a chisel. That doesn't change these numbers.
+  Chisels are planned.
+""")
+
+    band_cheek = made["band_saw"].advice(made["band_slotted"], Cut("start", "top", 20, depth=40))
+    tenon_cheek = made["saw"].advice(made["band_slotted"], Cut("start", "top", 20, depth=40))
+    lap_band = fold("Cut a half-lap with a band saw", f"""
+These are the same two cuts, but into the bottom, to fit the board above. The board stands on its edge and is pushed
+into the blade, then pulled back:
+
+{code(LAP_BAND)}
+
+{pictures(("band-shoulder", "A band saw cutting the shoulder, with the board's end against the fence"), ("band-cheek", "A band saw cutting the cheek, with the board's side against the fence"))}
+
+{pick("square", "band_slotted", "band_lapped", "band_waste")}
+
+{cut_table([made["band_slotted"], made["band_lapped"]], names, ("Shoulder", "Cheek"))}
+
+| | Tenon saw | Band saw |
+| --- | --- | --- |
+| Block that falls off | {show(made["waste"].length)} x {show(made["waste"].width)} x {show(made["waste"].thickness)} mm | {show(made["band_waste"].length)} x {show(made["band_waste"].width)} x {show(made["band_waste"].thickness)} mm |
+| Longest lap | {made["saw"].max_depth:g} mm | No limit from the blade |
+| Widest board | No limit from the blade | {made["band_saw"].max_thickness:g} mm, because it stands on its edge |
+| Convenience for the cheek | {made["saw"].convenience["through"]}, {tenon_cheek.worst.name} | {made["band_saw"].convenience["through"]}, {band_cheek.worst.name} |
+
+Both laps are exactly the size asked for, because the band saw's wider kerf only comes out of the waste. So a board
+from each saw still fits together. `rank_saws` chooses between them, as it does for any cut.
+
+**Staying safe:** {made["band_saw"].safety}
+
+**Can't do yet:** check that fingers stay clear, or say when to use a push stick.
+""")
+
+    lap_shape = fold("How an L-shaped board is stored", f"""
 - **The sizes stay those of the whole board.** `laps` says what is missing, and `volume` leaves it out:
   {show(made["square"].volume)} mm³ becomes {show(made["lapped"].volume)} mm³.
 - **New faces:** the cheek is the wide one and the shoulder is the step. The two faces beside the lap are now
   L-shaped, so each is in two parts, such as `reference_edge` and `reference_edge_at_start`.
-- **Kerf:** it comes out of the block, which is all waste, so what is left is exactly the size you asked for.
+- **Slots** are cuts that haven't met another. They count towards `volume`, but are too thin to change the faces.
 - A lap can go into the top, the bottom or either edge, and each end of a board can have one.
+""")
 
-**This says what is cut, not how.** There are several ways, and all of them end with a chisel.
-[half-laps.md](half-laps.md) lists them in order, with what each needs and where that came from.
+    lap_limits = fold("What cuts with a depth can't do yet", """
+- Make a lap in the middle of a board, or in a sloping end.
+- Stop part way along a board, for a groove.
+- Say how to hold a board on its edge, for a hand-sawn lap into an edge.
+- Go in a `Project`, because there are no instructions for them.
 
-**Can't do yet:** laps in the middle of a board or in a sloping end, or go in a `Project`, because there are no
-instructions for cutting one.
+There are other ways to cut a half-lap. [half-laps.md](half-laps.md) lists them in order, with what each needs and
+where that came from.
 """)
 
     placing = fold("Place the rail and leg", f"""
@@ -558,8 +614,8 @@ none can reach.
         [f"`{one.faces[0]}`", f"`{one.faces[1]}`", one.advice.worst.name, one.advice.reason] for one in made["glued_faces"]
     ]
     gluing_lap = fold("Glue a half-lap, where several faces touch", f"""
-These are two L-shaped boards, both cut from `square` in [Lap](#lap). The leg's lap goes into its bottom, so it drops
-onto the rail's:
+These are the two L-shaped boards from [Cut](#cut). The rail was cut with a tenon saw and the leg
+with a band saw. The leg's lap goes into its bottom, so it drops onto the rail's:
 
 {code(HALF_LAP)}
 
@@ -636,8 +692,7 @@ millimetres and angles in degrees. Every number is a PyTorch tensor, shown here 
 
 | Operation | Takes | Gives | Changes the wood? |
 | --- | --- | --- | --- |
-| [Cut](#cut) | 1 `Board` and where to cut it | 2 new `Board`s | Yes |
-| [Lap](#lap) | 1 `Board` and the block to remove | 1 new `Board`, which is L-shaped | Yes |
+| [Cut](#cut) | 1 `Board`, where to cut it, and how deep if it stops part way | 2 new `Board`s, or 1 if nothing falls off | Yes |
 | [Glue](#glue) | 2 `PlacedBoard`s, and a face of each or every face that touches | 1 `Joint` for each pair of faces | No |
 | [Screw](#screw) | 2 `PlacedBoard`s, a face of each and a point | 1 `Joint` | No |
 
@@ -650,13 +705,13 @@ drilling, aren't operations. They are worked out from cuts, glue and screws.
 
 Every operation starts from a `Board`. Its shape is five numbers: `length`, `width`, `thickness`,
 `start_angle` and `end_angle`. The corners and the six faces are worked out from them. A board with
-[laps](#lap) has those too.
+cuts that stopped part way has its laps and slots too.
 
 {the_board}
 
 ## Cut
 
-Saw straight through a board, across it or along it. Every cut here can really be made. Those with a hand saw are
+Saw a board, across it or along it. Every cut here can really be made. Those with a hand saw are
 shown on a bench, held as WoodTorch works out, and those with a band saw are against its fence.
 
 {describing}
@@ -683,11 +738,15 @@ shown on a bench, held as WoodTorch works out, and those with a band saw are aga
 
 {limits}
 
-## Lap
+**Stopping part way.** With a `depth`, the same cut stops inside the board. Two that meet make half of a half-lap joint.
 
-Cut a block out of the end of a board, so that it is L-shaped.
+{lap_tenon}
 
-{lapping}
+{lap_band}
+
+{lap_shape}
+
+{lap_limits}
 
 ## Placing boards
 
@@ -740,7 +799,7 @@ def held_on_a_bench(made: dict, piece: Board) -> Scene:
     """A hand saw cutting across or along a board."""
     cut = piece.made_by
     board, measured_from = cut.inputs[0], cut.faces[1]
-    at, angle, kerf = (p.item() for p in cut.params)
+    at, angle, kerf, _ = (p.item() for p in cut.params)
     length, width, thick = (size.item() for size in (board.length, board.width, board.thickness))
     across, backwards = measured_from in ("start", "end"), measured_from in ("end", "far_edge")
     line = (length if across else width) - at if backwards else at
@@ -770,8 +829,8 @@ def held_on_a_bench(made: dict, piece: Board) -> Scene:
 def against_a_fence(saw: BandSaw, piece: Board) -> Scene:
     """A band saw cutting along or through a board, seen from its open side. The wood is pushed to the right."""
     cut = piece.made_by
-    board, (into, measured_from) = cut.inputs[0], cut.faces
-    at, _, kerf = (p.item() for p in cut.params)
+    board, (into, measured_from, _) = cut.inputs[0], cut.faces
+    at, _, kerf, _ = (p.item() for p in cut.params)
     height = cut_depth(board, Cut(into, measured_from, at)).item()
     seen = rotation("z", -90)
     # The model's fence is 100 mm from the teeth, and its guides are 70 mm above the table.
@@ -844,13 +903,71 @@ def glue_on(part: PlacedBoard, face: str) -> Item:
     return Item(bead.moved(corners[0], torch.stack((across / wide, up / high, part.faces[face].normal), -1)), look="colour")
 
 
+def part_way(piece: Board) -> tuple[Board, Cut, float, float]:
+    """The board that a part-way cut was made in, the cut, its depth, and its middle from the face it was measured from."""
+    made = piece.made_by
+    at, _, kerf, depth = (value.item() for value in made.params)
+    into, measured_from, waste = made.faces
+    return made.inputs[0], Cut(into, measured_from, at, depth=depth, waste=waste), depth, at + (-kerf if waste == measured_from else kerf) / 2
+
+
+def sawing_part_way(made: dict, piece: Board) -> Scene:
+    """A hand saw cutting a shoulder in the top of a board that lies on a bench."""
+    board, cut, depth, middle = part_way(piece)
+    wide, thick = board.width.item(), board.thickness.item()
+    hold = first_hold(board, cut, made["toolbox"])
+    saw = tool_item(made["saw"], vector(middle, wide / 2, thick - depth * 0.6), axes(-FRONT, vector(-1, 0, 0), UP) @ _tip(8))
+    corner = vector(0, 0, thick)
+    clamps = [spot.point + vector(0, 0, z) for spot in hold.spots for z in (-90, 150)]
+    return Scene([*hold_items(hold, wide), board_item(PlacedBoard(board)), saw], [
+        Measure(corner, corner + vector(cut.at, 0, 0), FRONT, f"at = {cut.at:g}", 75),
+        Measure(corner - vector(0, 0, depth), corner, vector(-1, 0, 0), f"depth = {depth:g}", 75),
+    ], [PlacedBoard(board).corners, saw.mesh.points, *clamps, vector(-130, 0, thick)])
+
+
+def sawing_into_an_end(made: dict, piece: Board) -> Scene:
+    """A hand saw cutting a cheek in a board that stands in a bench's jaws."""
+    board, cut, depth, middle = part_way(piece)
+    hold = first_hold(board, cut, made["toolbox"])
+    part, thick = stood_up(board, cut, hold), board.thickness.item()
+    low, high = part.corners.amin(0), part.corners.amax(0)
+    # The side that was measured is at the back.
+    saw = tool_item(made["saw"], vector(0, high[1].item() - middle, hold.upright - depth * 0.5), axes(vector(1, 0, 0), vector(0, 1, 0), UP) @ _tip(8))
+    corner = vector(high[0].item(), high[1].item(), hold.upright)
+    return Scene([*hold_items(hold, thick), board_item(part), saw], [
+        Measure(corner, corner - vector(0, cut.at, 0), vector(1, 0, 0), f"at = {cut.at:g}", 110),
+        Measure(vector(low[0].item(), low[1].item(), hold.upright - depth), vector(low[0].item(), low[1].item(), hold.upright), vector(-1, 0, 0), f"depth = {depth:g}", 110),
+    ], [saw.mesh.points, *(vector(x, y, z) for x in (-150, 150) for y in (-125, 125) for z in (-60, 60))])
+
+
+def pushed_into_the_blade(saw: BandSaw, piece: Board) -> Scene:
+    """A band saw that has cut part way, seen from its open side. The wood stands on its edge and is pushed to the right."""
+    board, cut, depth, middle = part_way(piece)
+    seen = rotation("z", -90)
+    turn = facing(cut.into, vector(0, 1, 0), cut.measured_from, vector(-1, 0, 0))
+    corners = PlacedBoard(board, rotation=turn).corners
+    low, high = corners.amin(0), corners.amax(0)
+    # The blade is at the origin, and has gone this deep into the face that leads.
+    part = PlacedBoard(board, vector(-middle - low[0].item(), depth - high[1].item(), -low[2].item()), turn)
+    height = (high - low)[2].item()
+    lift = vector(0, 0, height + 8 - 70)
+    machine = tool_item(saw, vector(0, 0, 0), seen, slide={"fence": vector(100 - middle, 0, 0), "guide": lift, "guard": lift})
+    part = PlacedBoard(board, seen @ part.position, seen @ part.rotation)
+    low, high = part.corners.amin(0), part.corners.amax(0)
+    # The side that was measured is against the fence, which is at the back.
+    trailing = vector(low[0].item(), high[1].item(), height)
+    size = Measure(trailing, trailing - vector(0, cut.at, 0), vector(-1, 0, 0), f"at = {cut.at:g}", 44)
+    room = [vector(x, y, z) for x in (-200, 200) for y in (-228, 100) for z in (-40, height + 120)]
+    return Scene([machine, board_item(part)], [size], [part.corners, *room, trailing + vector(-130, 0, 0)])
+
+
 def lap_scenes(made: dict) -> dict[str, Scene]:
-    """An L-shaped board, then two of them glued and screwed together."""
+    """Cutting a lap with each saw, then two L-shaped boards glued and screwed together."""
     lapped, leg, rail = PlacedBoard(made["lapped"]), made["lap_leg"], made["lap_rail"]
     (lap,) = made["lapped"].laps
-    length, depth = lap.length.item(), lap.depth.item()
+    depth = lap.depth.item()
     wide, thick = lapped.board.width.item(), lapped.board.thickness.item()
-    block = PlacedBoard(Board(length, lapped.board.width, depth, "pine"), (0, 0, thick - depth))
+    block = PlacedBoard(made["waste"], (0, 0, thick - made["waste"].thickness.item() + 50))
     left = vector(-1, 0, 0)
     middle = {name: face.corners.mean(0) for name, face in lapped.faces.items()}
     named = [Words(middle[name] + away, name, middle[name]) for name, away in (
@@ -871,11 +988,16 @@ def lap_scenes(made: dict) -> dict[str, Scene]:
         return replace(item, mesh=replace(item.mesh, triangles=corners))
 
     return {
-        "lap-before": Scene([board_item(lapped), wood(block.corners, bright=False)], [
-            Measure(vector(0, wide, thick), vector(length, wide, thick), -FRONT, f"length = {length:g}", 45),
-            Measure(vector(0, 0, thick - depth), vector(0, 0, thick), left, f"depth = {depth:g}", 75),
-        ], [lapped.corners, vector(-130, 0, 20), vector(20, 110, 40)]),
-        "lap-after": Scene([board_item(lapped)], named, [lapped.corners]),
+        "tenon-shoulder": sawing_part_way(made, made["slotted"]),
+        "tenon-cheek": sawing_into_an_end(made, made["lapped"]),
+        "band-shoulder": pushed_into_the_blade(made["band_saw"], made["band_slotted"]),
+        "band-cheek": pushed_into_the_blade(made["band_saw"], made["band_lapped"]),
+        "lap-pieces": Scene([board_item(lapped), wood(block.corners, bright=False)], [
+            Words(vector(210, 20, thick), "lapped"), Words(block.corners[4:].mean(0), "waste"),
+            Measure(vector(0, wide, thick + 50), vector(block.board.length.item(), wide, thick + 50), -FRONT, show(block.board.length), 30),
+            Measure(vector(0, 0, thick - depth + 50.5), vector(0, 0, thick + 50), left, show(block.board.thickness), 40),
+        ], [lapped.corners, block.corners, vector(-80, 0, 70)]),
+        "lap-faces": Scene([board_item(lapped)], named, [lapped.corners]),
         "lap-glue-before": Scene(
             [board_item(rail), board_item(raised, bright=False), glue_on(rail, "cheek_at_start"), glue_on(rail, "shoulder_at_start"), glue_on(raised, "shoulder_at_start")],
             [Arrow(vector(20, 160, 65), vector(20, 160, 5))], [vector(*p) for p in ((0, 0, 0), (170, 0, 0), (0, 170, 110), (-20, 0, 60))],

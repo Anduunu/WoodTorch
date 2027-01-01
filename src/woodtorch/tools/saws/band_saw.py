@@ -1,7 +1,8 @@
 import torch
+from torch import Tensor
 
-from woodtorch._tensors import Number
-from woodtorch.board import Board
+from woodtorch._tensors import Number, as_tensors
+from woodtorch.board import DIMENSION, OPPOSITE, Board
 from woodtorch.connections import Advice
 from woodtorch.cuts import Cut, Practicality, cut_depth, split
 from woodtorch.tools.models import MODELS
@@ -43,7 +44,9 @@ class BandSaw(Saw):
 
     def advice(self, board: Board, at: Number | Cut, angle: Number = 90.0) -> Advice:
         cut = self._as_cut(at, angle)
-        sides = split(board, cut, self._kerf_input)
+        if cut.depth is not None:
+            return self._rate(cut, *self._part_way(board, cut))
+        sides, height = split(board, cut, self._kerf_input), cut_depth(board, cut)
         if cut.direction == "across":
             # A sloping cut needs an end that slopes the same way. The fence is set square to the blade.
             slope = sides[0].made_by.params[1]
@@ -52,7 +55,23 @@ class BandSaw(Saw):
         else:
             away = [side.width if cut.direction == "along" else side.thickness for side in sides]
             parallel = [torch.ones_like(distance, dtype=torch.bool) for distance in away]
-        too_thick = cut_depth(board, cut) > self.max_thickness
+        return self._rate(cut, parallel, away, height)
+
+    @staticmethod
+    def _part_way(board: Board, cut: Cut) -> tuple[list[Tensor], list[Tensor], Tensor]:
+        """As for a whole cut, but the teeth start at the face that the cut goes into, so the wood stands on another."""
+        (at,) = as_tensors(cut.at, like=board.length)
+        faces = (cut.measured_from, OPPOSITE[cut.measured_from])
+        parallel = [
+            (getattr(board, f"{face}_angle") - 90).abs() < _PARALLEL if cut.direction == "across" else torch.ones_like(at, dtype=torch.bool)
+            for face in faces
+        ]
+        (height,) = {"length", "width", "thickness"} - {DIMENSION[cut.into], DIMENSION[cut.measured_from]}
+        return parallel, [at, getattr(board, DIMENSION[cut.measured_from]) - at], getattr(board, height)
+
+    def _rate(self, cut: Cut, parallel: list[Tensor], away: list[Tensor], height: Tensor) -> Advice:
+        """``parallel`` and ``away`` say whether each side can go against the fence, and how far that is from the blade."""
+        too_thick = height > self.max_thickness
         # Either side can go against the fence.
         unguided = ~(parallel[0] | parallel[1])
         too_far = ~((parallel[0] & (away[0] <= self.fence_reach)) | (parallel[1] & (away[1] <= self.fence_reach)))

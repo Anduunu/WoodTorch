@@ -19,12 +19,19 @@ class Cut:
 
     ``angle`` follows the convention in ``Board``. It is only for cuts across the board that go
     in through the top or bottom.
+
+    ``depth`` is how far in the saw goes before it stops. Leave it out to go right through.
+
+    ``waste`` is the face on the side of the line that the kerf comes out of, so the other side is
+    exactly the size asked for. Unless you say otherwise, it is the side that wasn't measured.
     """
 
     into: str
     measured_from: str
     at: Number
     angle: Number = 90.0
+    depth: Number | None = None
+    waste: str | None = None
 
     def __post_init__(self) -> None:
         for name in (self.into, self.measured_from):
@@ -36,6 +43,12 @@ class Cut:
                 f"A cut into the {self.into} can't be measured from the {self.measured_from}, because that "
                 f"is how deep the saw goes, not where the line is. Measure from one of: {others}"
             )
+
+        sides = (self.measured_from, OPPOSITE[self.measured_from])
+        if self.waste is None:
+            object.__setattr__(self, "waste", sides[1])
+        elif self.waste not in sides:
+            raise ValueError(f"The waste is on one side of the line, so it must be {sides[0]!r} or {sides[1]!r}")
 
     @property
     def direction(self) -> str:

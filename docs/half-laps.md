@@ -1,7 +1,10 @@
 # How to cut a half-lap
 
-Guidance for anyone, human or AI, who is planning how a half-lap gets cut. **This is planned:** WoodTorch
-can describe a board with a lap in it, but it can't yet write instructions for cutting one.
+Guidance for anyone, human or AI, who is planning how a half-lap gets cut.
+
+**What works today:** the saw cuts in ways 2 and 3, using a `Cut` with a `depth`. See
+[operations.md](operations.md#cut). **Planned:** chisels, way 1, and instructions for any of them. Until there is a
+chisel, WoodTorch leaves out the finishing, which doesn't change the shape.
 
 A half-lap removes a block from each board, usually half the thickness, so that the two fit together flush.
 
@@ -22,7 +25,7 @@ the other instead, or choose another joint.
 | --- | --- | --- | --- |
 | 1 | **Cross cuts, then chisel** | Any size of wood, including timber framing. This is the usual choice. | A tenon saw, a chisel, a mallet, and a bench with two places to hold the wood |
 | 2 | **Saw down the cheek, then chisel** | Small wood that can stand upright, such as a 1x2, with a lap of 70 mm or less | A tenon saw, a chisel, and a bench with jaws |
-| 3 | **Band saw, then chisel** | Someone has a band saw. It would be the easiest way, but **don't use it yet**. | A band saw, a chisel, and checks for fingers and push sticks, which aren't written |
+| 3 | **Band saw, then chisel** | Someone has a band saw. It would be the easiest way. WoodTorch can work out the cuts, but **don't put it in instructions yet**. | A band saw, a chisel, and checks for fingers and push sticks, which aren't written |
 
 ### 1. Cross cuts, then chisel
 
@@ -42,18 +45,20 @@ It comes first because the board never has to stand up, so nothing wobbles, and 
 
 - **Wobble:** the less wood that sticks out of the jaws, the better. Show only the lap and about 10 mm more, and don't
   do it if that is over 4 times the wood's thickness. A 1x2 is about 2.5 times. *Both numbers are our guesses, not from a
-  source. Check them with a woodworker before code relies on them.*
+  source, and the code uses them. Check them with a woodworker.*
 - **Length:** the saw goes as deep as the lap is long. A tenon saw's stiff back stops it at about 70 mm.
-- **Holding:** jaws grip in one place, but WoodTorch's rule is two for every cut. This would need an exception.
+- **Holding:** jaws grip in one place, but WoodTorch's rule is two for every cut. `holding` makes an exception for this, with
+  the limits above. It also refuses a board that is longer than the bench is high.
 
 ### 3. Band saw, then chisel
 
-The fence keeps both cuts straight, but hands push the wood, so clamp checks don't apply. See the TODO in
+The board stands on its edge, and the fence keeps both cuts straight. But hands push the wood, so clamp checks don't apply. See the TODO in
 `src/woodtorch/holding/find_hold.py` for what must be checked first.
 
 ## What to add to WoodTorch
 
-- A chisel and a mallet, as tools with CAD models. Nothing on this page can be explained without a chisel.
+- A chisel and a mallet, as tools with CAD models. Clearing waste with a chisel also allows longer laps, and laps in
+  the middle of a board.
 - This list in code. `rank_saws` already does the same for saws: what suits the cut first, then what is easiest.
 - A guide for the first way. Add the others later.
 

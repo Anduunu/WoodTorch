@@ -16,7 +16,7 @@ don't code, so keep the API explicit and predictable.
 ## Current state
 
 Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` and `BandSaw` (through cuts across,
-along or through the thickness of a board, described by a `Cut`), `cut_lap` (a block out of the end of a board, which makes it L-shaped), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
+along or through the thickness of a board, described by a `Cut`, and ones that stop at a `depth`, which make half-laps), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
 touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
 and `save_instructions` (a picture-led booklet). `Room` and its shapes describe the
 space, and `clashes` finds boards that pass through it or each other. `build_project`
@@ -40,14 +40,16 @@ needs.
 - **Wood:** a species, such as pine or white oak, inheriting from `Wood`. Add a
   material property only when a feature uses it.
 - **Board:** a piece of wood with dimensions.
+- **Cutting part way:** a `Cut` with a `depth` stops, and leaves a slot. Where two meet, the block between them falls off and leaves a
+  lap. Every change to wood is made by a tool, so never add an operation that removes wood without one.
 - **Lap:** a block missing from one end of a board. The board keeps its whole sizes and lists its `laps`, so use
   `PlacedBoard.solids` or `faces` for its real shape, never `corners`, which ignore laps. Draw it with `board_item`.
 - **Cutting a half-lap:** before planning or writing how one is cut, read [docs/half-laps.md](docs/half-laps.md). It lists
   the ways in order of priority, with what each needs and its sources. Every way ends with a chisel.
 - **Tool:** performs an operation on boards. It has real dimensions, such as a
   saw's kerf (the width of the cut).
-- **Cut:** where a cut goes in the wood: the face the saw goes into, the face it is measured from, and how
-  far. It never says how the wood is held, because the instructions choose that.
+- **Cut:** where a cut goes in the wood: the face the saw goes into, the face it is measured from, how
+  far, and how deep if it stops part way. The kerf comes out of its `waste` side. It never says how the wood is held, because the instructions choose that.
 - **Saw:** each kind of saw is its own class, and says in `advice` which cuts it suits: good, hard or impossible.
   It refuses only the impossible, using sizes that can be measured. `Saw`, in `tools/saws`, does the rest for them all.
   When several can make a cut, `rank_saws` puts them in order: first by that advice, then by `convenience`, which scores
@@ -57,7 +59,7 @@ needs.
 - **Holding:** wood must be held in two places for every cut with a hand saw, on the same side of the line and clear of
   the saw. `holding` finds where, with the same clamp rules as gluing. `Project.cut` refuses wood that nothing can
   hold. The two pegs in a folding workbench's jaws count as both places. Machines have `by_hand = False`, because the
-  wood moves.
+  wood moves. The one exception is a cut into the end of a board, which stands in a folding bench's jaws.
 - **Connection:** joins boards. Start with screws and wood glue only. Suitability
   depends on the grain of the surfaces being joined: glue is strong between
   long-grain surfaces and weak on end grain. Where several faces touch, `Glue.join_all` glues them all and
@@ -276,6 +278,7 @@ Keep the tests quick, because they must run on slow computers. Drawing is the sl
     kind of cut, joint or board shape. Give each its code, pictures, data and limits, in a `fold` of its own. Only show
     cuts that can really be made, held on a bench as `first_hold` says, or against the
     fence for a machine.
+  - **Planned:** filtering it by tool and by kind of cut, because it is getting long. There is a TODO in the script.
   - **Review it** whenever you change `board`, `operation.py`, `placement`, `connections` or a tool that works
     on wood, such as `tools/tenon_saw.py`. Read the words and look at the pictures, including what it says
     can't be done yet. The test only notices when the numbers or words differ from what the script gives.

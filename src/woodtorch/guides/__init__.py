@@ -10,7 +10,6 @@ Pictures use bench coordinates: x to the right, y away from you, and z upwards
 from the top of the bench, or from the floor.
 """
 
-from woodtorch.guides.benches.bench_height import bench_height
 from woodtorch.guides.benches.level_with import level_with
 from woodtorch.guides.benches.on_benches import on_benches
 from woodtorch.guides.by_step import GUIDES
@@ -21,10 +20,12 @@ from woodtorch.guides.colours import BRIGHT, BRIGHT_END, GLUE, HOLE, PALE, PALE_
 from woodtorch.guides.cut_guide import CutGuide
 from woodtorch.guides.drawing.axes import axes
 from woodtorch.guides.drawing.board_item import board_item
+from woodtorch.guides.drawing.facing import facing
 from woodtorch.guides.drawing.hold_items import hold_items
 from woodtorch.guides.drawing.lean import lean
 from woodtorch.guides.drawing.piece_item import piece_item
 from woodtorch.guides.drawing.shortened import shortened
+from woodtorch.guides.drawing.stood_up import stood_up
 from woodtorch.guides.drawing.tool_item import IDENTITY, tool_item
 from woodtorch.guides.drawing.wood import wood
 from woodtorch.guides.guide import Guide
@@ -67,7 +68,7 @@ __all__ = [
     "Workshop",
     "axes",
     "board_item",
-    "bench_height",
+    "facing",
     "hold_items",
     "lean",
     "letter",
@@ -78,6 +79,7 @@ __all__ = [
     "piece_item",
     "shortened",
     "side_name",
+    "stood_up",
     "tool_item",
     "tool_key",
     "wood",

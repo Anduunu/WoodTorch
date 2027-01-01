@@ -55,16 +55,23 @@ class Saw(Tool):
         """
         raise NotImplementedError(f"{type(self).__name__} must say which cuts it suits")
 
-    def cut(self, board: Board, at: Number | Cut, angle: Number = 90.0) -> tuple[Board, Board]:
-        """Cut through ``board`` and return ``(piece, offcut)``.
+    def cut(self, board: Board, at: Number | Cut, angle: Number = 90.0) -> tuple[Board, Board | None]:
+        """Cut ``board`` and return ``(piece, offcut)``.
 
         ``piece`` measures exactly ``at`` along the reference edge, so the whole
         kerf comes out of the offcut. ``angle`` follows the convention in
         ``Board``. For a cut in any other direction, give a ``Cut`` instead of ``at``.
 
+        A ``Cut`` with a ``depth`` stops part way. Two of these that meet take a block off the end of
+        a board, for a half-lap: one across it (the shoulder) and one into its end (the cheek). The
+        first leaves a slot, so ``offcut`` is ``None``. The second gives the block that falls off.
+
         Cuts that this saw can't make are refused. Those that are only hard are made, so see
         ``advice``. The recorded operation is described in ``split``.
         """
+        # TODO: A chisel, to finish a lap. Saws leave the cheek rough, so it is pared flat afterwards, which doesn't
+        # change the shape. A chisel can also clear the waste between cuts across the board, which would allow longer
+        # laps and laps in the middle. See docs/half-laps.md.
         cut = self._as_cut(at, angle)
         pieces = split(board, cut, self._kerf_input)
         advice = self.advice(board, cut)

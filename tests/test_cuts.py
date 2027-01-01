@@ -7,6 +7,7 @@ import pytest
 import torch
 
 from woodtorch import Board, Cut, PlacedBoard, Project, TenonSaw, contacts
+from woodtorch.board import DIMENSION, OPPOSITE
 from woodtorch.cuts import split
 
 SIZES = ("length", "far_length", "width", "thickness", "start_angle", "end_angle", "volume")
@@ -92,14 +93,28 @@ def test_input_is_unchanged_and_history_is_recorded(way):
     piece, offcut = split(board, Cut(*way, at=15), 0.5)
     assert sizes(board) == before and board.made_by is None
     assert piece.made_by is offcut.made_by
-    assert (piece.made_by.kind, piece.made_by.inputs, piece.made_by.faces) == ("saw_cut", (board,), way)
-    assert [value.item() for value in piece.made_by.params] == [15, 90, 0.5]
+    assert (piece.made_by.kind, piece.made_by.inputs, piece.made_by.faces) == ("saw_cut", (board,), (*way, OPPOSITE[way[1]]))
+    assert [value.item() for value in piece.made_by.params] == [15, 90, 0.5, getattr(board, DIMENSION[way[0]]).item()]
     assert (piece.output_index, offcut.output_index) == (0, 1)
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_either_side_can_be_the_waste(way):
+    # The line stays where it was measured, but the kerf comes out of the measured side.
+    board, size = make_board(end_angle=60), DIMENSION[way[1]]
+    piece, offcut = split(board, Cut(*way, at=15, waste=way[1]), 0.5)
+    whole = getattr(board, size).item()
+    assert getattr(piece, size).item() == pytest.approx(whole - 15) and getattr(offcut, size).item() == pytest.approx(14.5)
+    same, rest = split(board, Cut(way[0], OPPOSITE[way[1]], at=whole - 15), 0.5)
+    assert sizes(piece) == pytest.approx(sizes(same)) and sizes(offcut) == pytest.approx(sizes(rest))
+    assert piece.made_by.faces == (*way, way[1]) and piece.made_by.params[0] == 15
+    with pytest.raises(ValueError, match="waste is on one side of the line"):
+        Cut(*way, at=15, waste=way[0])
 
 
 def test_the_usual_cut_records_its_faces_too():
     piece, _ = TenonSaw(kerf=0.5).cut(make_board(), at=300)
-    assert piece.made_by.faces == ("top", "start")
+    assert piece.made_by.faces == ("top", "start", "end")
 
 
 @pytest.mark.parametrize("way", WAYS)

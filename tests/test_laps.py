@@ -1,15 +1,20 @@
+from dataclasses import replace
+
 import pytest
 import torch
 
 from woodtorch import (
-    Board, BandSaw, Cut, Glue, Lap, PlacedBoard, Project, Screw, Suitability, TenonSaw, clashes, combine_glue,
-    combine_glue_and_screws, contacts, cut_lap, rotation, stand,
+    BandSaw, Board, Cut, FoldingWorkbench, Glue, PlacedBoard, Practicality, Project, Screw, Suitability, Table, TenonSaw, Toolbox,
+    clashes, combine_glue, combine_glue_and_screws, contacts, rank_saws, rotation, stand,
 )
+from woodtorch.board import DIMENSION, OPPOSITE
 from woodtorch.connections._depth import _depth
-from woodtorch.guides import board_item
+from woodtorch.guides import board_item, stood_up
+from woodtorch.holding import first_hold
 from woodtorch.placement._faces import _FACE_CORNERS
 
 SIDES = ("top", "bottom", "reference_edge", "far_edge")
+SAW, BAND = TenonSaw(0.5), BandSaw(1)
 
 
 def f64(value):
@@ -18,6 +23,18 @@ def f64(value):
 
 def make_board(**changes):
     return Board(**{"length": 300, "width": 60, "thickness": 40, "wood": "pine", **changes})
+
+
+def saw_lap(board, lap, saw=SAW):
+    """Saw a lap the way that people do: the shoulder, then the cheek. Gives the board and the waste."""
+    end, into, length, depth = lap
+    slotted, nothing = saw.cut(board, Cut(into, end, length, depth=depth, waste=end))
+    assert nothing is None
+    return saw.cut(slotted, Cut(end, OPPOSITE[into], getattr(board, DIMENSION[into]) - depth, depth=length))
+
+
+def l_shaped(board, lap):
+    return saw_lap(board, lap)[0]
 
 
 def volume_inside(corners):
@@ -29,9 +46,9 @@ def volume_inside(corners):
 def half_lap(depth=20.0, **move):
     """Two L-shaped boards that make a corner. They meet where z = 20, over x and y from 0 to 40."""
     square = Board(300, 40, 40, "pine")
-    rail = PlacedBoard(cut_lap(square, Lap("start", "top", length=40, depth=20)))
+    rail = PlacedBoard(l_shaped(square, ("start", "top", 40, 20)))
     leg = PlacedBoard(
-        cut_lap(square, Lap("start", "bottom", length=40, depth=depth)), move.get("position", (40, 0, 0)), rotation("z", 90),
+        l_shaped(square, ("start", "bottom", 40, depth)), move.get("position", (40, 0, 0)), rotation("z", 90),
     )
     return leg, rail
 
@@ -40,14 +57,14 @@ def half_lap(depth=20.0, **move):
 @pytest.mark.parametrize("into", SIDES)
 def test_a_lap_leaves_the_right_shape(end, into):
     board = make_board()
-    part = cut_lap(board, Lap(end, into, length=50, depth=15))
+    part = l_shaped(board, (end, into, 50, 15))
     across = 60 if into in ("top", "bottom") else 40
     assert part.volume.item() == pytest.approx(300 * 60 * 40 - 50 * 15 * across)
     assert [part.length.item(), part.width.item(), part.thickness.item()] == [300, 60, 40]
     # Nothing happens to the board that it was cut from.
     assert board.laps == () and board.volume.item() == 300 * 60 * 40
-    assert part.made_by.kind == "lap" and part.made_by.inputs == (board,) and part.made_by.faces == (end, into)
-    assert [size.item() for size in part.made_by.params] == [50, 15]
+    (lap,) = part.laps
+    assert (lap.end, lap.into, lap.length.item(), lap.depth.item()) == (end, into, 50, 15) and part.slots == ()
 
     placed = PlacedBoard(part, (10, 20, 30), rotation("x", 30) @ rotation("z", 70))
     torch.testing.assert_close(volume_inside(placed.every_face.corners), part.volume)
@@ -62,7 +79,7 @@ def test_a_lap_leaves_the_right_shape(end, into):
 
 
 def test_the_face_names_of_one_lap():
-    assert set(PlacedBoard(cut_lap(make_board(), Lap("end", "top", 50, 20))).faces) == {
+    assert set(PlacedBoard(l_shaped(make_board(), ("end", "top", 50, 20))).faces) == {
         "bottom", "top", "reference_edge", "far_edge", "start", "end",
         "cheek_at_end", "shoulder_at_end", "reference_edge_at_end", "far_edge_at_end",
     }
@@ -70,52 +87,184 @@ def test_the_face_names_of_one_lap():
 
 @pytest.mark.parametrize("first, second", [("top", "top"), ("top", "bottom"), ("top", "far_edge"), ("reference_edge", "far_edge")])
 def test_a_lap_at_each_end(first, second):
-    part = cut_lap(cut_lap(make_board(), Lap("start", first, 50, 20)), Lap("end", second, 70, 10))
+    part = l_shaped(l_shaped(make_board(), ("start", first, 50, 20)), ("end", second, 70, 10))
     assert [lap.end for lap in part.laps] == ["start", "end"]
     torch.testing.assert_close(volume_inside(PlacedBoard(part).every_face.corners), part.volume)
-    assert part.made_by.inputs[0].made_by.kind == "lap"
+    assert part.made_by.inputs[0].made_by.kind == "saw_cut"
 
 
 @pytest.mark.parametrize("into", SIDES)
 def test_the_other_end_may_slope(into):
     for angle in (45, 120):
-        part = cut_lap(make_board(start_angle=angle), Lap("end", into, 50, 20))
+        part = l_shaped(make_board(start_angle=angle), ("end", into, 50, 20))
         torch.testing.assert_close(volume_inside(PlacedBoard(part).every_face.corners), part.volume)
 
 
-@pytest.mark.parametrize("lap, changes, words", [
-    (Lap("end", "top", 50, 40), {}, "less than the board's thickness"),
-    (Lap("end", "far_edge", 50, 60), {}, "less than the board's width"),
-    (Lap("end", "top", 50, 0), {}, "more than 0"),
-    (Lap("end", "top", 0, 20), {}, "length must be positive"),
-    (Lap("end", "top", 300, 20), {}, "isn't enough board"),
-    (Lap("end", "top", 250, 20), {"start_angle": 45}, "isn't enough board"),
-    (Lap("end", "top", 50, 20), {"end_angle": 45}, "square end"),
+# Cuts that stop part way
+
+
+@pytest.mark.parametrize("saw", [SAW, BAND])
+@pytest.mark.parametrize("end", ["start", "end"])
+@pytest.mark.parametrize("into", SIDES)
+def test_two_cuts_account_for_all_the_wood(saw, end, into):
+    board, kerf = make_board(), saw.kerf.item()
+    across = 60 if into in ("top", "bottom") else 40
+    slotted, _ = saw.cut(board, Cut(into, end, 50, depth=15, waste=end))
+    assert slotted.volume.item() == pytest.approx(board.volume.item() - kerf * 15 * across)
+    assert len(slotted.slots) == 1 and slotted.laps == () and board.slots == ()
+    part, waste = saw_lap(board, (end, into, 50, 15), saw)
+    # The sawdust is two slots that share a corner.
+    dust = (50 * 15 - (50 - kerf) * (15 - kerf)) * across
+    assert (part.volume + waste.volume).item() == pytest.approx(board.volume.item() - dust)
+    assert waste.length.item() == 50 - kerf and getattr(waste, DIMENSION[into]).item() == pytest.approx(15 - kerf)
+    assert waste.laps == waste.slots == ()
+
+
+def test_part_way_cuts_are_recorded():
+    board = make_board()
+    slotted, _ = SAW.cut(board, Cut("top", "start", 50, depth=20, waste="start"))
+    part, waste = SAW.cut(slotted, Cut("start", "bottom", 20, depth=50))
+    assert slotted.made_by.kind == part.made_by.kind == "saw_cut"
+    assert slotted.made_by.inputs == (board,) and slotted.made_by.faces == ("top", "start", "start")
+    assert [value.item() for value in slotted.made_by.params] == [50, 90, 0.5, 20]
+    assert part.made_by is waste.made_by and part.made_by.inputs == (slotted,) and part.made_by.faces == ("start", "bottom", "top")
+    assert (part.output_index, waste.output_index) == (0, 1)
+
+
+def test_the_cheek_can_be_cut_first():
+    cheek, nothing = SAW.cut(make_board(), Cut("end", "bottom", 20, depth=50))
+    part, waste = SAW.cut(cheek, Cut("top", "end", 50, depth=20, waste="end"))
+    same, _ = saw_lap(make_board(), ("end", "top", 50, 20))
+    assert nothing is None and waste is not None
+    torch.testing.assert_close(PlacedBoard(part).every_face.corners, PlacedBoard(same).every_face.corners)
+
+
+def test_measuring_from_either_side_is_the_same():
+    near, _ = SAW.cut(make_board(), Cut("top", "end", 50, depth=20, waste="end"))
+    far, _ = SAW.cut(make_board(), Cut("top", "start", 250, depth=20))
+    for one in (near, far):
+        part, _ = SAW.cut(one, Cut("end", "top", 20, depth=50, waste="top"))
+        assert [part.laps[0].length.item(), part.laps[0].depth.item()] == [50, 20]
+
+
+def test_cuts_that_stop_short_leave_two_slots():
+    slotted, _ = SAW.cut(make_board(), Cut("top", "start", 50, depth=20, waste="start"))
+    for depth in (30, 49):
+        both, waste = SAW.cut(slotted, Cut("start", "bottom", 20, depth=depth))
+        assert waste is None and len(both.slots) == 2 and both.laps == ()
+        assert both.volume.item() == pytest.approx(300 * 60 * 40 - (20 + depth) * 0.5 * 60)
+        assert "slots=2" in repr(both)
+
+
+@pytest.mark.parametrize("cut, depth, options", [
+    (Cut("start", "bottom", 20), 55, {}),  # Too deep.
+    (Cut("start", "bottom", 20), 49.7, {}),  # Stops within the other slot.
+    (Cut("start", "bottom", 22), 50, {}),  # The shoulder went past it.
+    (Cut("start", "bottom", 20), 50, {"waste": "bottom"}),  # The kerf is on the wrong side.
 ])
-def test_laps_that_do_not_fit(lap, changes, words):
+def test_cuts_must_meet_neatly(cut, depth, options):
+    slotted, _ = SAW.cut(make_board(), Cut("top", "start", 50, depth=20, waste="start"))
+    with pytest.raises(ValueError, match="don't meet neatly.*into the top .* mm deep.*into the start 50 mm deep.*waste is the side"):
+        SAW.cut(slotted, replace(cut, depth=depth, waste=options.get("waste")))
+
+
+@pytest.mark.parametrize("cut, depth, options, changes, words", [
+    (Cut("top", "start", 50), 40, {}, {}, "To go right through, leave the depth out"),
+    (Cut("top", "start", 50), 0, {}, {}, "must stop before"),
+    (Cut("top", "start", 0), 20, {}, {}, "leave wood on each side"),
+    (Cut("top", "start", 50), 20, {"waste": "top"}, {}, "must be 'start' or 'end'"),
+    (Cut("top", "reference_edge", 20), 20, {}, {}, "Long grooves aren't possible yet"),
+    (Cut("top", "start", 50, angle=60), 20, {}, {}, "can't be at an angle"),
+    (Cut("top", "end", 50), 20, {"waste": "end"}, {"end_angle": 45}, "square end"),
+    (Cut("end", "bottom", 20), 299, {}, {"start_angle": 45, "length": 300}, "isn't enough board"),
+])
+def test_part_way_cuts_that_are_refused(cut, depth, options, changes, words):
     with pytest.raises(ValueError, match=words):
-        cut_lap(make_board(**changes), lap)
+        TenonSaw(0.5, max_depth=500).cut(make_board(**changes), replace(cut, depth=depth, waste=options.get("waste") or cut.waste))
 
 
-def test_laps_are_checked_and_explained():
-    with pytest.raises(ValueError, match="Unknown end 'top'"):
-        Lap("top", "end", 50, 20)
-    with pytest.raises(ValueError, match="can't go into 'end'"):
-        Lap("end", "end", 50, 20)
-    part = cut_lap(make_board(), Lap("end", "top", 50, 20))
-    with pytest.raises(ValueError, match="already a lap at this end"):
-        cut_lap(part, Lap("end", "bottom", 20, 5))
+def test_each_end_has_one_lap():
+    slotted, _ = SAW.cut(make_board(), Cut("top", "start", 50, depth=20, waste="start"))
+    with pytest.raises(ValueError, match="already a cut like this at the start"):
+        SAW.cut(slotted, Cut("top", "start", 30, depth=20, waste="start"))
+    with pytest.raises(ValueError, match="don't make a lap.*from the top or the bottom"):
+        SAW.cut(slotted, Cut("start", "reference_edge", 20, depth=50))
+    part = l_shaped(make_board(), ("end", "top", 50, 20))
+    with pytest.raises(ValueError, match="already a lap at the end"):
+        SAW.cut(part, Cut("bottom", "end", 20, depth=5, waste="end"))
+    deep = TenonSaw(0.5, max_depth=500)
     with pytest.raises(ValueError, match="isn't enough board"):
-        cut_lap(part, Lap("start", "bottom", 250, 5))
+        deep.cut(part, Cut("start", "bottom", 20, depth=250))
     assert "laps=(Lap('end', 'top', length=50, depth=20),)" in repr(part)
-    for saw in (TenonSaw(1), BandSaw(1)):
-        with pytest.raises(ValueError, match="Cut it to size first"):
-            saw.cut(part, Cut("top", "start", 100))
+    for board in (part, slotted):
+        for saw in (SAW, BAND):
+            with pytest.raises(ValueError, match="Cut it to size first"):
+                saw.cut(board, Cut("top", "start", 100))
+
+
+def test_each_saw_has_its_own_limits():
+    board, shoulder, cheek = make_board(width=200), Cut("top", "start", 80), Cut("start", "bottom", 20)
+    # The back of a tenon saw stops it at 70.
+    assert SAW.advice(board, replace(cheek, depth=70)).worst is Practicality.GOOD
+    with pytest.raises(ValueError, match="80 mm deep, but a tenon saw can only go 70 mm deep.*Make the lap smaller"):
+        SAW.cut(board, replace(cheek, depth=80))
+    # A band saw can, but the board stands on its edge, so its width must fit under the guides.
+    with pytest.raises(ValueError, match="too thick for the band saw. Only 150 mm"):
+        BAND.cut(board, replace(cheek, depth=80))
+    narrow = make_board(width=150)
+    assert saw_lap(narrow, ("start", "top", 80, 20), BAND)[1] is not None
+    with pytest.raises(ValueError, match="too far from the end"):
+        BAND.cut(make_board(length=1000), Cut("top", "start", 400, depth=20))
+    assert [saw for saw, _ in rank_saws([SAW, BAND], narrow, replace(shoulder, depth=20))] == [SAW, BAND]
+    assert [saw for saw, _ in rank_saws([SAW, BAND], narrow, replace(cheek, depth=50))] == [BAND, SAW]
+    assert [saw for saw, _ in rank_saws([SAW, BAND], narrow, replace(cheek, depth=80))] == [BAND]
+    assert TenonSaw(0.5, max_depth=200).advice(narrow, replace(cheek, depth=160)).worst is Practicality.HARD
+
+
+# Standing a board up to saw into its end
+
+
+@pytest.mark.parametrize("changes, at, depth, held", [
+    ({}, 20, 50, True),
+    ({"thickness": 19, "width": 38}, 9.5, 38, True),  # A 1x2.
+    ({"thickness": 12, "width": 38}, 6, 38, True),
+    ({"thickness": 11.5, "width": 38}, 6, 38, False),  # Wobbles: over 4 times its thickness sticks out.
+    ({"length": 840}, 20, 50, True),
+    ({"length": 841}, 20, 50, False),  # Reaches the floor.
+    ({"length": 84}, 20, 50, False),  # Too little in the jaws.
+    ({"thickness": 101}, 20, 50, False),  # Too thick for the jaws.
+])
+def test_boards_stand_in_the_jaws(changes, at, depth, held):
+    board, cut, toolbox = make_board(**changes), Cut("start", "bottom", at, depth=depth), Toolbox(bench=Table(), other_benches=(FoldingWorkbench(),))
+    if not held:
+        with pytest.raises(ValueError, match="can't stand up firmly.*jaws of a folding workbench"):
+            first_hold(board, cut, toolbox)
+        return
+    hold = first_hold(board, cut, toolbox)
+    assert isinstance(hold.bench, FoldingWorkbench) and hold.upright == depth + 10 and hold.clamps == ()
+    corners = stood_up(board, cut, hold).corners
+    assert corners[:, 2].max().item() == pytest.approx(depth + 10)
+    assert corners[:, 1].abs().max().item() == pytest.approx(board.thickness.item() / 2)
+
+
+def test_only_jaws_can_hold_a_board_upright():
+    with pytest.raises(ValueError, match="jaws of a folding workbench"):
+        first_hold(make_board(), Cut("end", "bottom", 20, depth=50), Toolbox(bench=Table()))
+    # The shoulder is held flat, in two places as usual.
+    assert first_hold(make_board(), Cut("top", "start", 40, depth=20), Toolbox(bench=FoldingWorkbench())).pegs
+    with pytest.raises(ValueError, match="on its edge yet"):
+        first_hold(make_board(), Cut("far_edge", "start", 40, depth=20), Toolbox())
+    both = make_board(thickness=f64([40.0, 10.0]))
+    with pytest.raises(ValueError, match="stand up firmly"):  # Every design in a batch must be held.
+        first_hold(both, Cut("end", "bottom", 5, depth=50), Toolbox())
+
+
+# The maths
 
 
 def test_lap_gradients():
     def shape(length, width, thickness, start, along, depth):
-        part = cut_lap(Board(length, width, thickness, "pine", start_angle=start), Lap("end", "top", along, depth))
+        part = l_shaped(Board(length, width, thickness, "pine", start_angle=start), ("end", "top", along, depth))
         placed = PlacedBoard(part)
         return part.volume, placed.every_face.corners, placed.solids
 
@@ -125,11 +274,11 @@ def test_lap_gradients():
 @pytest.mark.parametrize("into", SIDES)
 def test_lap_batches(into):
     lengths, depths, widths = f64([[40.0], [50.0]]), f64([10.0, 15.0, 20.0]), f64([60.0, 70.0, 80.0])
-    many = cut_lap(make_board(width=widths), Lap("end", into, lengths, depths))
+    many = l_shaped(make_board(width=widths), ("end", into, lengths, depths))
     placed = PlacedBoard(many, (1, 2, 3), rotation("z", 30))
     for i in range(2):
         for j in range(3):
-            one = cut_lap(make_board(width=widths[j]), Lap("end", into, lengths[i, 0], depths[j]))
+            one = l_shaped(make_board(width=widths[j]), ("end", into, lengths[i, 0], depths[j]))
             alone = PlacedBoard(one, (1, 2, 3), rotation("z", 30))
             torch.testing.assert_close(many.volume[i, j], one.volume)
             torch.testing.assert_close(placed.every_face.corners[i, j], alone.every_face.corners)
@@ -139,7 +288,7 @@ def test_lap_batches(into):
 @pytest.mark.parametrize("axis", ["x", "y", "z"])
 @pytest.mark.parametrize("into", SIDES)
 def test_a_mirrored_lap_is_a_mirror_image(axis, into):
-    part = PlacedBoard(cut_lap(make_board(), Lap("end", into, 50, 15)), (10, 20, 30), rotation("x", 30) @ rotation("z", 70))
+    part = PlacedBoard(l_shaped(make_board(), ("end", into, 50, 15)), (10, 20, 30), rotation("x", 30) @ rotation("z", 70))
     mirrored = part.mirrored(axis, at=5)
     expected = part.every_face.corners.flatten(0, 1).clone()
     expected[:, "xyz".index(axis)] = 10 - expected[:, "xyz".index(axis)]
@@ -147,8 +296,12 @@ def test_a_mirrored_lap_is_a_mirror_image(axis, into):
     apart = (expected[:, None] - found).norm(dim=-1)
     assert apart.amin(0).max() < 1e-9 and apart.amin(1).max() < 1e-9
     swapped = {"top": "bottom", "bottom": "top"}.get(into, into)
-    assert mirrored.board.laps[0].into == swapped and mirrored.board.made_by.faces == ("end", swapped)
-    assert mirrored.board.made_by.inputs == part.board.made_by.inputs
+    assert mirrored.board.laps[0].into == swapped and mirrored.board.made_by.faces[1] == OPPOSITE[swapped]
+    # It is a mirror image all the way back to the plain board.
+    def first(board):
+        return first(board.made_by.inputs[0]) if board.made_by else board
+
+    assert mirrored.board.made_by.inputs[0].slots[0].into == swapped and first(mirrored.board) is first(part.board)
 
 
 # Two of them together
@@ -241,7 +394,7 @@ def test_screws_know_how_thin_a_lap_is():
     ((270.0, 30, 30), (0, 0, -1), 0),  # In the gap.
 ])
 def test_depth_past_laps(point, direction, expected):
-    part = PlacedBoard(cut_lap(make_board(), Lap("end", "top", 50, 20)))
+    part = PlacedBoard(l_shaped(make_board(), ("end", "top", 50, 20)))
     assert _depth(part, f64(point), f64([float(d) for d in direction])).item() == pytest.approx(expected)
 
 
@@ -249,16 +402,16 @@ def test_depth_past_laps_has_gradients_and_batches():
     turn = rotation("z", 90)
 
     def depth(x, lap_length, lap_depth):
-        part = PlacedBoard(cut_lap(make_board(), Lap("end", "top", lap_length, lap_depth)), rotation=turn)
+        part = PlacedBoard(l_shaped(make_board(), ("end", "top", lap_length, lap_depth)), rotation=turn)
         return _depth(part, torch.stack((f64(-30.0), x, f64(10.0))), f64([0.0, -1.0, 0.0])), _depth(part, torch.stack((f64(-30.0), x, f64(0.0))), f64([0.0, 0.0, 1.0]))
 
     assert torch.autograd.gradcheck(depth, tuple(f64(v).requires_grad_() for v in (280.0, 50.0, 20.0)))
-    many = PlacedBoard(cut_lap(make_board(), Lap("end", "top", 50, f64([10.0, 20.0]))))
+    many = PlacedBoard(l_shaped(make_board(), ("end", "top", 50, f64([10.0, 20.0]))))
     assert _depth(many, f64([270.0, 30, 0]), f64([0.0, 0, 1])).tolist() == [30, 20]
 
 
 def test_projects_refuse_laps_until_they_can_be_explained():
-    part, project = cut_lap(make_board(), Lap("end", "top", 50, 20)), Project("Test")
+    part, project = l_shaped(make_board(), ("end", "top", 50, 20)), Project("Test")
     with pytest.raises(ValueError, match="no instructions for cutting one.*Lay one board on the other"):
         project.add_stock("board", part)
     with pytest.raises(ValueError, match="no instructions"):
@@ -266,7 +419,7 @@ def test_projects_refuse_laps_until_they_can_be_explained():
 
 
 def test_an_l_shaped_board_is_drawn_without_its_lap():
-    part = PlacedBoard(cut_lap(make_board(), Lap("end", "top", 50, 20)), (5, 5, 5))
+    part = PlacedBoard(l_shaped(make_board(), ("end", "top", 50, 20)), (5, 5, 5))
     mesh = board_item(part).mesh
     assert volume_inside(torch.cat((mesh.triangles, mesh.triangles[:, 2:]), 1)).item() == pytest.approx(part.board.volume.item())
     plain = PlacedBoard(make_board())

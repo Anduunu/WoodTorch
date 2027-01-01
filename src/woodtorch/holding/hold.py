@@ -15,6 +15,9 @@ class Hold:
     ``middle`` is the centre of the bench's top. ``sideways`` means that the bench is turned a
     quarter turn, so that its length runs across the board. ``pegs`` is how far along the board
     each pair of pegs is, if the bench grips it.
+
+    ``upright`` is for a board that stands in the bench's jaws instead, for a cut into its end.
+    It is how far the board sticks out above the top, in millimetres.
     """
 
     bench: Workbench
@@ -22,6 +25,7 @@ class Hold:
     sideways: bool = False
     pegs: tuple[float, ...] = ()
     spots: tuple[ClampSpot, ...] = ()
+    upright: float | None = None
 
     @property
     def clamps(self) -> tuple[Clamp, ...]:

@@ -107,7 +107,8 @@ class PlacedBoard:
     def solids(self) -> Tensor:
         """The six-sided solids that it is made of, with shape ``(..., solids, 8, 3)``.
 
-        A plain board is one. Each lap adds another, for the thinner wood beside it.
+        A plain board is one. Each lap adds another, for the thinner wood beside it. Slots from
+        cuts that stopped part way are too thin to matter, so these and ``faces`` leave them out.
         """
         return self._lapped[0] if self.board.laps else self.corners.unsqueeze(-3)
 

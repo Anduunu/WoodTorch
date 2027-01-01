@@ -61,6 +61,8 @@ class TenonSaw(Saw):
                 "Go in through a side where the wood is thinner, use thinner wood, or use a saw without a stiff back, "
                 "such as a rip saw along the grain or a panel saw across it."
             )
+            if cut.depth is not None:
+                fix = "Make the lap smaller, or use a saw without a stiff back, such as a rip saw along the grain."
         elif bool(too_far.any()):
             reason = f"This cut goes {_mm(along.max())} along the grain, which is slow and hard to keep straight with a {self.name}."
             fix = "Use a rip saw, or buy wood that is already the right size."

@@ -5,15 +5,20 @@ left out. Newest first.
 
 ## L-shaped boards are a board with laps (2027-01-01)
 
-- **Decision:** a `Board` keeps its five numbers, and `laps` lists the blocks missing from its ends. `cut_lap` removes one,
-  from any side, and records what is missing and not how it was cut. Faces beside a lap are in two parts, so every
-  face still has four sides.
-- **Why:** most boards are plain, and nothing changes for them. We first planned a lap as two saw cuts that meet. But there
-  are several ways to cut one, all finished with a chisel, and they all leave the same shape. Whoever plans the work
-  chooses a way from the list in [half-laps.md](half-laps.md).
+- **Decision:** a `Board` keeps its five numbers, and `laps` lists the blocks missing from its ends. A `Cut` with a `depth`
+  leaves a slot, and the block falls off where two slots meet. The cuts must meet exactly, or they are refused.
+  Faces beside a lap are in two parts, so every face still has four sides.
+- **Why:** most boards are plain, and nothing changes for them. For a short time, `cut_lap` removed the block in one
+  go, because every way of cutting one leaves the same shape. But no tool did it, so it skipped the saw's limits, its kerf
+  and the real steps, which instructions need. Other ways to cut one are in [half-laps.md](half-laps.md).
+- **One kind of cut:** stopping part way is not another operation, only a `Cut` with a `depth`. Everything that
+  takes a `Cut`, such as `advice`, `rank_saws` and `find_hold`, then needs nothing extra.
+- **Holding:** for the cheek, a board stands in a folding bench's jaws, which is an exception to holding wood in two
+  places. It is refused if over 4 times its thickness sticks out, because it would wobble. That and the 10 mm gap above
+  the jaws are our guesses.
 - **Glue:** every pair of faces that touches is glued, with a `Joint` for each. The best pair decides the rating, so a
   half-lap's end-grain shoulders don't make its cheeks look weak.
-- **Left out:** laps in the middle of a board or in a sloping end, sawing through a board that has laps, how big each
+- **Left out:** chisels, which finish a lap without changing its shape and come later, laps in the middle of a board or in a sloping end, sawing through a board that has laps, how big each
   glued face is, and anything in projects, instructions or the Studio, which refuse laps.
 
 ## Saws are ranked by how convenient they are (2026-12-31)

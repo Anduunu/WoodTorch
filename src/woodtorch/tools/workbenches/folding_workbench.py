@@ -22,6 +22,7 @@ class FoldingWorkbench(Workbench):
     top_width = 240.0
     top_thickness = 25.0
     max_grip = 200.0
+    jaws_open = 100.0  # From the model. The widest grip has the pegs in their outer holes, about 50 mm back on each side.
     sizes = {**Workbench.sizes, "max_grip": "Widest board it can grip"}
 
     def pegs(self, held: float) -> tuple[float, float] | None:
