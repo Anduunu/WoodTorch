@@ -261,8 +261,8 @@ def test_every_step_can_be_reached_from_its_stage(page):
 
 
 def test_the_disclaimer_shows_before_anything_is_chosen(page):
-    words = ["Before you start:", "nobody may have built it yet", "follow your tools' manuals",
-             "WoodTorch doesn't check strength, so don't use it where a failure could hurt someone", "stop and ask someone experienced"]
+    words = ["Before you start:", "nobody may have built this design yet", "follow your tools' manuals",
+             "WoodTorch doesn't check strength or stability, so don't use it where a failure could hurt someone", "stop and ask someone experienced"]
     places = [page.index(each) for each in words]
     assert places == sorted(places)
     assert places[-1] < page.index('<nav class="plan"')  # Its pictures lead straight to the steps.
