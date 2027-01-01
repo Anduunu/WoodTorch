@@ -19,7 +19,7 @@ from woodtorch import BandSaw, Board, PlacedBoard, Project, rank_saws, rotation
 from woodtorch.clamping import shared_area
 from woodtorch.connections import Joint
 from woodtorch.cuts import Cut, cut_depth
-from woodtorch.guides import GLUE, Action, axes, hold_items, lean, make_cards, tool_item, wood
+from woodtorch.guides import GLUE, Action, axes, board_item, hold_items, lean, make_cards, tool_item, wood
 from woodtorch.guides.drawing._tip import _tip
 from woodtorch.guides.drawing._wavy_line import _wavy_line
 from woodtorch.holding import Hold, first_hold, nowhere_to_hold
@@ -93,6 +93,13 @@ toolbox = Toolbox(bench=Table(), other_benches=(FoldingWorkbench(),))
 hold = first_hold(board, Cut(into="top", measured_from="start", at=350), toolbox)
 """
 
+LAPPING = """
+from woodtorch import Board, Lap, cut_lap
+
+square = Board(length=300, width=40, thickness=40, wood="pine")
+lapped = cut_lap(square, Lap(end="start", into="top", length=40, depth=20))
+"""
+
 PLACE = """
 from woodtorch import Board, PlacedBoard, contacts, rotation
 
@@ -115,6 +122,31 @@ SCREWING = """
 from woodtorch import Screw
 
 screwed = Screw(length=50, diameter=4).join(leg, "bottom", rail, "top", at=(20, 20, 40))
+"""
+
+HALF_LAP = """
+lap_rail = PlacedBoard(lapped)
+lap_leg = PlacedBoard(
+    cut_lap(square, Lap(end="start", into="bottom", length=40, depth=20)),
+    position=(40, 0, 0),
+    rotation=rotation("z", 90),
+)
+"""
+
+GLUING_LAP = """
+from woodtorch import combine_glue
+
+glued_faces = Glue().join_all(lap_leg, lap_rail)
+glue_advice = combine_glue([joint.advice for joint in glued_faces])
+"""
+
+SCREWING_LAP = """
+from woodtorch import combine_glue_and_screws
+
+lap_screw = Screw(length=35, diameter=4).join(
+    lap_leg, "cheek_at_start", lap_rail, "cheek_at_start", at=(20, 20, 20)
+)
+advice = combine_glue_and_screws(glue_advice, [lap_screw.advice])
 """
 
 HELPING = """
@@ -166,7 +198,7 @@ class Words:
 def run_snippets() -> dict:
     """Everything that the snippets make, by name."""
     made: dict = {}
-    for snippet in (CUT, ANGLED, FROM_END, LENGTHWAYS, SLOPING_STRIPS, BAND_SAW, THINNER, ADVICE, RANKING, HOLDING_WOOD, PLACE, GLUING, SCREWING, HELPING):
+    for snippet in (CUT, ANGLED, FROM_END, LENGTHWAYS, SLOPING_STRIPS, BAND_SAW, THINNER, ADVICE, RANKING, HOLDING_WOOD, LAPPING, PLACE, GLUING, SCREWING, HALF_LAP, GLUING_LAP, SCREWING_LAP, HELPING):
         exec(snippet, made)
     return made
 
@@ -208,6 +240,9 @@ def boards_table(boards: dict[str, Board], names: dict[Board, str]) -> str:
     fields = ("length", "width", "thickness", "start_angle", "end_angle")
     rows = [[f"`{field}`", *(show(getattr(b, field)) for b in boards.values())] for field in fields]
     rows.append(["`wood`", *(b.wood.name for b in boards.values())])
+    if any(b.laps for b in boards.values()):
+        laps = lambda b: ", ".join(f'`Lap("{one.end}", "{one.into}", {show(one.length)}, {show(one.depth)})`' for one in b.laps)
+        rows.append(["`laps`", *(laps(b) or "none" for b in boards.values())])
 
     def origin(board: Board) -> str:
         made = board.made_by
@@ -235,10 +270,10 @@ def cut_table(piece: Board, names: dict[Board, str]) -> str:
     ])
 
 
-def joint_table(joint: Joint, params: str) -> str:
+def joint_table(joint: Joint, params: str, parts: str = "(`leg`, `rail`)") -> str:
     return table(["`Joint`", "Value"], [
         ["`kind`", f'`"{joint.kind}"`'],
-        ["`parts`", "(`leg`, `rail`)"],
+        ["`parts`", parts],
         ["`faces`", f"`{joint.faces}`"],
         [f"`params`{params}", f"`{show(joint.params)}`"],
         ["`advice.rating`", joint.advice.worst.name],
@@ -247,7 +282,7 @@ def joint_table(joint: Joint, params: str) -> str:
 
 
 def write_sheet(made: dict) -> str:
-    cuts = ("board", "piece", "offcut", "sloping", "rest", "tail", "body", "strip", "wider", "near", "beyond", "narrow", "wide", "lower", "upper")
+    cuts = ("board", "piece", "offcut", "sloping", "rest", "tail", "body", "strip", "wider", "near", "beyond", "narrow", "wide", "lower", "upper", "square", "lapped")
     boards = {name: made[name] for name in cuts}
     names = {board: f"`{name}`" for name, board in boards.items()}
     saw = made["saw"]
@@ -459,12 +494,42 @@ A `Project` refuses a cut that nothing can hold the wood for. If other tools cou
 """)
 
     limits = fold("What cuts can't do yet", f"""
-- Stop part of the way through, as a half-lap needs.
+- Stop part of the way through, except to cut a block from the end of a board. See [Lap](#lap).
+- Go through a board that has a lap in it. Cut it to size first, then cut its laps.
 - Make a board thinner with a hand saw. {nowhere_to_hold(Cut("start", "bottom", 10))}. A band saw can do it, but
   has no instructions yet.
 - Tilt the blade, for a sloping edge.
 - Go in a `Project`, unless they are across the board and measured from its start. There are no instructions for the
   others yet, so a project refuses them.
+""")
+
+    lapping = fold("Cut a lap in the end of a board", f"""
+A `Lap` is a block missing from the end of a board, which makes it L-shaped. Two boards with laps that match fit
+together flush, as a half-lap joint.
+
+{code(LAPPING)}
+
+{pictures(("lap-before", "A board with a block marked at its start"), ("lap-after", "The L-shaped board, with its new faces named"))}
+
+{pick("square", "lapped")}
+
+{table(["`Operation`", "Value"], [
+    ["`kind`", '`"lap"`'], ["`inputs`", "(`square`,)"], ["`faces`: end, into", f"`{made['lapped'].made_by.faces}`"],
+    ["`params`: length, depth", f"`{show(made['lapped'].made_by.params)}`"],
+])}
+
+- **The sizes stay those of the whole board.** `laps` says what is missing, and `volume` leaves it out:
+  {show(made["square"].volume)} mm³ becomes {show(made["lapped"].volume)} mm³.
+- **New faces:** the cheek is the wide one and the shoulder is the step. The two faces beside the lap are now
+  L-shaped, so each is in two parts, such as `reference_edge` and `reference_edge_at_start`.
+- **Kerf:** it comes out of the block, which is all waste, so what is left is exactly the size you asked for.
+- A lap can go into the top, the bottom or either edge, and each end of a board can have one.
+
+**This says what is cut, not how.** There are several ways, and all of them end with a chisel.
+[half-laps.md](half-laps.md) lists them in order, with what each needs and where that came from.
+
+**Can't do yet:** laps in the middle of a board or in a sloping end, or go in a `Project`, because there are no
+instructions for cutting one.
 """)
 
     placing = fold("Place the rail and leg", f"""
@@ -487,6 +552,54 @@ named on the board itself, so they keep their names when it is turned.
 
 **Doesn't record:** how much glue, or the clamps. A `Project` chooses the clamps and refuses glue where
 none can reach.
+""")
+
+    glued_rows = [
+        [f"`{one.faces[0]}`", f"`{one.faces[1]}`", one.advice.worst.name, one.advice.reason] for one in made["glued_faces"]
+    ]
+    gluing_lap = fold("Glue a half-lap, where several faces touch", f"""
+These are two L-shaped boards, both cut from `square` in [Lap](#lap). The leg's lap goes into its bottom, so it drops
+onto the rail's:
+
+{code(HALF_LAP)}
+
+`join_all` finds every pair of faces that touch and glues them all. `combine_glue` then judges them together:
+
+{code(GLUING_LAP)}
+
+{pictures(("lap-glue-before", "Glue on the rail's cheek and shoulder, with the leg above"), ("lap-glue-after", "The two L-shaped boards together, flush on top"))}
+
+The leg's own shoulder is glued too, but its lap hides most of it here. There is a `Joint` for each pair, best first:
+
+{table(["Leg's face", "Rail's face", "`advice.rating`", "`advice.reason`"], glued_rows)}
+
+| `glue_advice` | Value |
+| --- | --- |
+| `rating` | {made["glue_advice"].worst.name} |
+| `reason` | {made["glue_advice"].reason} |
+
+The best pair decides, because that is what holds the joint. The shoulders are end grain against long grain, so they
+are weak, but they don't make the cheeks any worse.
+
+**Doesn't consider:** how big each pair of faces is, or whether a clamp can reach.
+""")
+
+    screwing_lap = fold("Screw a half-lap as well", f"""
+This uses the same two boards as the glued half-lap above. The screw goes through the cheeks:
+
+{code(SCREWING_LAP)}
+
+{pictures(("lap-screw-before", "A screw above the half-lap"), ("lap-screw-after", "The half-lap cut open to show the screw in both halves"))}
+
+{joint_table(made["lap_screw"], ": x, y, z, length, diameter", "(`lap_leg`, `lap_rail`)")}
+
+Each board is only 20 mm thick at its lap, and WoodTorch measures that, not the whole 40 mm. A longer screw would come
+out of the other side, so a screw alone is always weak in a half-lap with equal halves. With the glue as well:
+
+| `advice` | Value |
+| --- | --- |
+| `rating` | {made["advice"].worst.name} |
+| `reason` | {made["advice"].reason} |
 """)
 
     screwing = fold("Screw the leg to the rail", f"""
@@ -524,18 +637,20 @@ millimetres and angles in degrees. Every number is a PyTorch tensor, shown here 
 | Operation | Takes | Gives | Changes the wood? |
 | --- | --- | --- | --- |
 | [Cut](#cut) | 1 `Board` and where to cut it | 2 new `Board`s | Yes |
-| [Glue](#glue) | 2 `PlacedBoard`s and a face of each | 1 `Joint` | No |
+| [Lap](#lap) | 1 `Board` and the block to remove | 1 new `Board`, which is L-shaped | Yes |
+| [Glue](#glue) | 2 `PlacedBoard`s, and a face of each or every face that touches | 1 `Joint` for each pair of faces | No |
 | [Screw](#screw) | 2 `PlacedBoard`s, a face of each and a point | 1 `Joint` | No |
 
 Operations never change what they are given. Choose any line with an arrow to open it.
 
 [Pencil marks and other helping steps](#pencil-marks-and-other-helping-steps), such as clamping and
-drilling, aren't operations. They are worked out from these three.
+drilling, aren't operations. They are worked out from cuts, glue and screws.
 
 ## The board
 
 Every operation starts from a `Board`. Its shape is five numbers: `length`, `width`, `thickness`,
-`start_angle` and `end_angle`. The corners and the six faces are worked out from them.
+`start_angle` and `end_angle`. The corners and the six faces are worked out from them. A board with
+[laps](#lap) has those too.
 
 {the_board}
 
@@ -568,6 +683,12 @@ shown on a bench, held as WoodTorch works out, and those with a band saw are aga
 
 {limits}
 
+## Lap
+
+Cut a block out of the end of a board, so that it is L-shaped.
+
+{lapping}
+
 ## Placing boards
 
 Joining needs to know where boards are, so each is first given a place in 3D. This isn't work on the
@@ -577,15 +698,19 @@ wood. It makes the `rail` and `leg` used below.
 
 ## Glue
 
-Glue two touching faces together.
+Glue two touching faces together, or every pair that touches.
 
 {gluing}
+
+{gluing_lap}
 
 ## Screw
 
 Drive a screw through the first board and into the second, square to the faces.
 
 {screwing}
+
+{screwing_lap}
 
 ## Pencil marks and other helping steps
 
@@ -708,6 +833,63 @@ def moved_apart(names: tuple[str, str], piece: Board, offcut: Board) -> Scene:
     return Scene([wood(pieces[part].corners, bright=part is piece) for part in (first, second)], notes, [*(placed.corners for placed in pieces.values()), *room])
 
 
+def glue_on(part: PlacedBoard, face: str) -> Item:
+    """A zigzag of glue on a face, whichever way it points."""
+    corners = part.faces[face].corners
+    across, up = corners[1] - corners[0], corners[3] - corners[0]
+    wide, high = across.norm().item(), up.norm().item()
+    line = _wavy_line(torch.stack([vector(x, y, 0) for x, y in ((0, 0), (wide, 0), (wide, high), (0, high))]))
+    bead = join([strip(p, q, 3, 2, GLUE) for p, q in zip(line, line[1:])])
+    bead = replace(bead, faces=torch.zeros_like(bead.faces), bodies=torch.zeros_like(bead.faces))
+    return Item(bead.moved(corners[0], torch.stack((across / wide, up / high, part.faces[face].normal), -1)), look="colour")
+
+
+def lap_scenes(made: dict) -> dict[str, Scene]:
+    """An L-shaped board, then two of them glued and screwed together."""
+    lapped, leg, rail = PlacedBoard(made["lapped"]), made["lap_leg"], made["lap_rail"]
+    (lap,) = made["lapped"].laps
+    length, depth = lap.length.item(), lap.depth.item()
+    wide, thick = lapped.board.width.item(), lapped.board.thickness.item()
+    block = PlacedBoard(Board(length, lapped.board.width, depth, "pine"), (0, 0, thick - depth))
+    left = vector(-1, 0, 0)
+    middle = {name: face.corners.mean(0) for name, face in lapped.faces.items()}
+    named = [Words(middle[name] + away, name, middle[name]) for name, away in (
+        ("cheek_at_start", vector(-30, 30, 90)), ("shoulder_at_start", vector(60, 30, 75)),
+        ("reference_edge_at_start", vector(-10, -40, -40)), ("reference_edge", vector(30, -40, -50)),
+    )]
+    raised = leg.moved((0, 0, 70))
+    near = [vector(a, b, c) for a in (0, 130) for b in (0, 130) for c in (0, 60)]
+    joined = [board_item(rail), board_item(leg, bright=False)]
+    x, y, z, size, diameter = (p.item() for p in made["lap_screw"].params)
+    screw, head = screw_mesh(size, diameter), thick
+
+    def opened(part: PlacedBoard, bright: bool) -> Item:
+        """The part with everything in front of the screw taken away."""
+        item = board_item(part, bright=bright)
+        corners = item.mesh.triangles.clone()
+        corners[..., 1] = corners[..., 1].clamp(min=y)
+        return replace(item, mesh=replace(item.mesh, triangles=corners))
+
+    return {
+        "lap-before": Scene([board_item(lapped), wood(block.corners, bright=False)], [
+            Measure(vector(0, wide, thick), vector(length, wide, thick), -FRONT, f"length = {length:g}", 45),
+            Measure(vector(0, 0, thick - depth), vector(0, 0, thick), left, f"depth = {depth:g}", 75),
+        ], [lapped.corners, vector(-130, 0, 20), vector(20, 110, 40)]),
+        "lap-after": Scene([board_item(lapped)], named, [lapped.corners]),
+        "lap-glue-before": Scene(
+            [board_item(rail), board_item(raised, bright=False), glue_on(rail, "cheek_at_start"), glue_on(rail, "shoulder_at_start"), glue_on(raised, "shoulder_at_start")],
+            [Arrow(vector(20, 160, 65), vector(20, 160, 5))], [vector(*p) for p in ((0, 0, 0), (170, 0, 0), (0, 170, 110), (-20, 0, 60))],
+        ),
+        "lap-glue-after": Scene(joined, [Words(vector(150, 20, 40), "lap_rail"), Words(vector(20, 150, 40), "lap_leg")], [*near, vector(200, 0, 0), vector(0, 200, 0)]),
+        "lap-screw-before": Scene([*joined, Item(screw.moved(vector(x, y, head + 25)))], [Mark(vector(x, y, head))], [*near, vector(x, y, head + 25 + size)]),
+        "lap-screw-after": Scene([opened(rail, True), opened(leg, False), Item(screw.moved(vector(x, y, head - size)))], [
+            Mark(vector(x, y, z)),
+            Measure(vector(0, y, z), vector(0, y, head), left, show(vector(head - z)[0]), 26),
+            Measure(vector(0, y, head - size), vector(0, y, z), left, show(vector(size - head + z)[0]), 26),
+        ], [vector(a, y, c) for a in (-25, 110) for c in (0, 50)]),
+    }
+
+
 def scenes(made: dict) -> dict[str, Scene]:
     helping = {f"helper-{name.lower()}": action.scene for name, action in helping_actions(made["project"]).items()}
     board, rail, leg = PlacedBoard(made["board"]), made["rail"], made["leg"]
@@ -769,6 +951,7 @@ def scenes(made: dict) -> dict[str, Scene]:
             Measure(vector(0, y, z), vector(0, y, head), vector(-1, 0, 0), show(leg.board.thickness), 26),
             Measure(vector(0, y, head - length), vector(0, y, z), vector(-1, 0, 0), show(vector(length)[0] - leg.board.thickness), 26),
         ], [*(vector(a, y, c) for a in (-25, 110) for c in (0, 60))]),
+        **lap_scenes(made),
         **helping,
     }
 

@@ -9,7 +9,7 @@ from woodtorch.connections.advice._problem import _Problem
 from woodtorch.connections.advice.suitability import Suitability
 from woodtorch.connections.joint import Joint
 from woodtorch.connections.rules_of_thumb import END_GRAIN_LIMIT
-from woodtorch.placement import PlacedBoard
+from woodtorch.placement import PlacedBoard, contacts
 
 
 class Glue:
@@ -32,3 +32,13 @@ class Glue:
             "Both faces are long grain, which wood glue holds well.",
         )
         return Joint("glue", (a, b), (a_face, b_face), (), advice)
+
+    def join_all(self, a: PlacedBoard, b: PlacedBoard) -> tuple[Joint, ...]:
+        """Glue every pair of faces that touch, such as a half-lap's cheeks and shoulders.
+
+        There is a joint for each pair, best first. ``combine_glue`` judges them together.
+        """
+        joints = [self.join(a, a_face, b, b_face) for a_face, b_face in contacts(a, b)]
+        if not joints:
+            raise ValueError("These boards don't touch, so there is nothing to glue. Move them together with no gap")
+        return tuple(sorted(joints, key=lambda joint: joint.advice.worst, reverse=True))

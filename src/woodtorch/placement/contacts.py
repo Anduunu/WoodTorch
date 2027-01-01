@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from torch import Tensor
 
-from woodtorch.placement._faces import _FACES
 from woodtorch.placement.face import Face
 from woodtorch.placement.placed_board import PlacedBoard
 from woodtorch.placement.touching import touching
@@ -21,6 +20,6 @@ def contacts(
     every_a = Face(of_a.corners.unsqueeze(-3), of_a.grain.unsqueeze(-2))
     every_b = Face(of_b.corners.unsqueeze(-4), of_b.grain.unsqueeze(-3))
     result = touching(every_a, every_b, tolerance)
-    names = list(_FACES)
+    names_a, names_b = list(a.faces), list(b.faces)
     found = result.flatten(0, -3).any(0) if result.dim() > 2 else result
-    return {(names[i], names[j]): result[..., i, j] for i, j in found.nonzero().tolist()}
+    return {(names_a[i], names_b[j]): result[..., i, j] for i, j in found.nonzero().tolist()}

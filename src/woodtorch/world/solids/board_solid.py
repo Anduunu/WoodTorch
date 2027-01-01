@@ -7,4 +7,6 @@ from woodtorch.world.solids.solid import Solid
 
 
 def board_solid(part: PlacedBoard) -> Solid:
+    if part.board.laps:
+        return Solid(part.solids, tuple(_FACES.values()), _BOX_EDGES, pieces=True)
     return Solid(part.corners, tuple(_FACES.values()), _BOX_EDGES)

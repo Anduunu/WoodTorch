@@ -117,8 +117,9 @@ See [operations.md](operations.md) for what each operation does.
 | Operation | Has gradients | Has none |
 | --- | --- | --- |
 | [Cut](#cut) | Every size, angle and volume of both pieces | `advice.rating`: it only jumps between ratings |
+| Lap | `volume`, corners and faces of the L-shaped board, from the lap's `length` and `depth` | Whether the lap fits |
 | [Place](#place) | Corners and faces | `contacts`: faces either touch or they don't |
-| [Glue](#glue-and-screw) | | `advice.rating`: it only jumps between ratings |
+| [Glue](#glue-and-screw) | | `advice.rating`, for one pair of faces or all of them: it only jumps between ratings |
 | [Screw](#glue-and-screw) | `params`, which are the numbers you gave | `advice.rating` |
 | [Clash check](#clash-check) | `depth`: how far boards go through each other | Whether a clash is listed |
 

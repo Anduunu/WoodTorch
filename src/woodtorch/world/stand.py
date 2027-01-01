@@ -22,7 +22,7 @@ def stand(
     like = next(iter(parts.values())).position
     middle, back, bottom, turn = as_tensors(middle, back, bottom, turn, like=like)
     turning = rotation("z", turn).to(like)
-    corners = torch.cat([part.corners @ turning.mT for part in parts.values()], dim=-2)
+    corners = torch.cat([part.solids.flatten(-3, -2) @ turning.mT for part in parts.values()], dim=-2)
     low, high = corners.amin(-2), corners.amax(-2)
     shift = torch.stack(torch.broadcast_tensors(
         middle - (low[..., 0] + high[..., 0]) / 2, back - high[..., 1], bottom - low[..., 2]

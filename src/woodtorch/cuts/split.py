@@ -25,6 +25,8 @@ def split(board: Board, cut: Cut, kerf: Number) -> tuple[Board, Board]:
     The recorded operation is ``"saw_cut"``, with params ``(at, angle, kerf)`` and faces
     ``(into, measured_from)``.
     """
+    if board.laps:
+        raise ValueError("A board with a lap in it can't be sawn through yet. Cut it to size first, then cut its laps")
     # A plain number follows the board's dtype.
     at, angle, kerf = as_tensors(cut.at, cut.angle, kerf, like=board.length)
     require((angle > 0) & (angle < 180), "Cut angle must be between 0 and 180 degrees")

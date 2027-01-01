@@ -16,7 +16,7 @@ don't code, so keep the API explicit and predictable.
 ## Current state
 
 Working, in `src/woodtorch`: `Wood`, `Board`, `TenonSaw` and `BandSaw` (through cuts across,
-along or through the thickness of a board, described by a `Cut`), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
+along or through the thickness of a board, described by a `Cut`), `cut_lap` (a block out of the end of a board, which makes it L-shaped), `PlacedBoard` (a board positioned in 3D), `contacts` (which faces
 touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
 and `save_instructions` (a picture-led booklet). `Room` and its shapes describe the
 space, and `clashes` finds boards that pass through it or each other. `build_project`
@@ -27,7 +27,8 @@ beginners.
 `Project` only takes cuts across a board through its top, measured from its start, until the others have
 instructions. The band saw can be kept in a workshop, but instructions can't explain it yet. Clamp checks don't work
 for wood that is pushed past a blade, so it first needs checks for fingers and push sticks: see the TODO in `find_hold`.
-Not started: cuts that stop partway and half-laps, screws that collide, fixing to walls, and CAD export. Update this section
+`Project` also refuses boards with laps, because nothing explains how to cut one.
+Not started: half-laps in projects and instructions, a chisel, laps in the middle of a board, screws that collide, fixing to walls, and CAD export. Update this section
 as that changes.
 
 **Current milestone:** two shelves held by triangular frames, joined with screws
@@ -39,6 +40,10 @@ needs.
 - **Wood:** a species, such as pine or white oak, inheriting from `Wood`. Add a
   material property only when a feature uses it.
 - **Board:** a piece of wood with dimensions.
+- **Lap:** a block missing from one end of a board. The board keeps its whole sizes and lists its `laps`, so use
+  `PlacedBoard.solids` or `faces` for its real shape, never `corners`, which ignore laps. Draw it with `board_item`.
+- **Cutting a half-lap:** before planning or writing how one is cut, read [docs/half-laps.md](docs/half-laps.md). It lists
+  the ways in order of priority, with what each needs and its sources. Every way ends with a chisel.
 - **Tool:** performs an operation on boards. It has real dimensions, such as a
   saw's kerf (the width of the cut).
 - **Cut:** where a cut goes in the wood: the face the saw goes into, the face it is measured from, and how
@@ -55,7 +60,8 @@ needs.
   wood moves.
 - **Connection:** joins boards. Start with screws and wood glue only. Suitability
   depends on the grain of the surfaces being joined: glue is strong between
-  long-grain surfaces and weak on end grain. Everything glued must be clamped until a screw
+  long-grain surfaces and weak on end grain. Where several faces touch, `Glue.join_all` glues them all and
+  `combine_glue` lets the best pair decide. Everything glued must be clamped until a screw
   or dry glue holds it, so `join` refuses glue where no clamp can reach (`clamping`).
 
 - **Project:** the list of cuts and joins. `build_order` moves each cut to just

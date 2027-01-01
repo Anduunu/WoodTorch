@@ -8,18 +8,20 @@ millimetres and angles in degrees. Every number is a PyTorch tensor, shown here 
 | Operation | Takes | Gives | Changes the wood? |
 | --- | --- | --- | --- |
 | [Cut](#cut) | 1 `Board` and where to cut it | 2 new `Board`s | Yes |
-| [Glue](#glue) | 2 `PlacedBoard`s and a face of each | 1 `Joint` | No |
+| [Lap](#lap) | 1 `Board` and the block to remove | 1 new `Board`, which is L-shaped | Yes |
+| [Glue](#glue) | 2 `PlacedBoard`s, and a face of each or every face that touches | 1 `Joint` for each pair of faces | No |
 | [Screw](#screw) | 2 `PlacedBoard`s, a face of each and a point | 1 `Joint` | No |
 
 Operations never change what they are given. Choose any line with an arrow to open it.
 
 [Pencil marks and other helping steps](#pencil-marks-and-other-helping-steps), such as clamping and
-drilling, aren't operations. They are worked out from these three.
+drilling, aren't operations. They are worked out from cuts, glue and screws.
 
 ## The board
 
 Every operation starts from a `Board`. Its shape is five numbers: `length`, `width`, `thickness`,
-`start_angle` and `end_angle`. The corners and the six faces are worked out from them.
+`start_angle` and `end_angle`. The corners and the six faces are worked out from them. A board with
+[laps](#lap) has those too.
 
 <details>
 <summary><b>The five numbers and six faces</b></summary>
@@ -404,12 +406,67 @@ A `Project` refuses a cut that nothing can hold the wood for. If other tools cou
 <details>
 <summary><b>What cuts can't do yet</b></summary>
 
-- Stop part of the way through, as a half-lap needs.
+- Stop part of the way through, except to cut a block from the end of a board. See [Lap](#lap).
+- Go through a board that has a lap in it. Cut it to size first, then cut its laps.
 - Make a board thinner with a hand saw. This cut goes right through from the start, which leaves nothing below it to hold the wood by. Buy wood that is already the right size. A band saw can do it, but
   has no instructions yet.
 - Tilt the blade, for a sloping edge.
 - Go in a `Project`, unless they are across the board and measured from its start. There are no instructions for the
   others yet, so a project refuses them.
+
+</details>
+
+## Lap
+
+Cut a block out of the end of a board, so that it is L-shaped.
+
+<details>
+<summary><b>Cut a lap in the end of a board</b></summary>
+
+A `Lap` is a block missing from the end of a board, which makes it L-shaped. Two boards with laps that match fit
+together flush, as a half-lap joint.
+
+```python
+from woodtorch import Board, Lap, cut_lap
+
+square = Board(length=300, width=40, thickness=40, wood="pine")
+lapped = cut_lap(square, Lap(end="start", into="top", length=40, depth=20))
+```
+
+<img src="operations/lap-before.svg" alt="A board with a block marked at its start" width="49%">
+<img src="operations/lap-after.svg" alt="The L-shaped board, with its new faces named" width="49%">
+
+|  | `square` | `lapped` |
+| --- | --- | --- |
+| `length` | 300 | 300 |
+| `width` | 40 | 40 |
+| `thickness` | 40 | 40 |
+| `start_angle` | 90 | 90 |
+| `end_angle` | 90 | 90 |
+| `wood` | pine | pine |
+| `laps` | none | `Lap("start", "top", 40, 20)` |
+| `made_by` | None | `"lap"` of `square`, output 0 |
+| *worked out:* `far_length` | 300 | 300 |
+
+| `Operation` | Value |
+| --- | --- |
+| `kind` | `"lap"` |
+| `inputs` | (`square`,) |
+| `faces`: end, into | `('start', 'top')` |
+| `params`: length, depth | `(40, 20)` |
+
+- **The sizes stay those of the whole board.** `laps` says what is missing, and `volume` leaves it out:
+  480000 mm³ becomes 448000 mm³.
+- **New faces:** the cheek is the wide one and the shoulder is the step. The two faces beside the lap are now
+  L-shaped, so each is in two parts, such as `reference_edge` and `reference_edge_at_start`.
+- **Kerf:** it comes out of the block, which is all waste, so what is left is exactly the size you asked for.
+- A lap can go into the top, the bottom or either edge, and each end of a board can have one.
+
+**This says what is cut, not how.** There are several ways, and all of them end with a chisel.
+[half-laps.md](half-laps.md) lists them in order, with what each needs and where that came from.
+
+**Can't do yet:** laps in the middle of a board or in a sloping end, or go in a `Project`, because there are no
+instructions for cutting one.
 
 </details>
 
@@ -448,7 +505,7 @@ named on the board itself, so they keep their names when it is turned.
 
 ## Glue
 
-Glue two touching faces together.
+Glue two touching faces together, or every pair that touches.
 
 <details>
 <summary><b>Glue the leg to the rail</b></summary>
@@ -473,6 +530,53 @@ glued = Glue().join(leg, "bottom", rail, "top")
 
 **Doesn't record:** how much glue, or the clamps. A `Project` chooses the clamps and refuses glue where
 none can reach.
+
+</details>
+
+<details>
+<summary><b>Glue a half-lap, where several faces touch</b></summary>
+
+These are two L-shaped boards, both cut from `square` in [Lap](#lap). The leg's lap goes into its bottom, so it drops
+onto the rail's:
+
+```python
+lap_rail = PlacedBoard(lapped)
+lap_leg = PlacedBoard(
+    cut_lap(square, Lap(end="start", into="bottom", length=40, depth=20)),
+    position=(40, 0, 0),
+    rotation=rotation("z", 90),
+)
+```
+
+`join_all` finds every pair of faces that touch and glues them all. `combine_glue` then judges them together:
+
+```python
+from woodtorch import combine_glue
+
+glued_faces = Glue().join_all(lap_leg, lap_rail)
+glue_advice = combine_glue([joint.advice for joint in glued_faces])
+```
+
+<img src="operations/lap-glue-before.svg" alt="Glue on the rail's cheek and shoulder, with the leg above" width="49%">
+<img src="operations/lap-glue-after.svg" alt="The two L-shaped boards together, flush on top" width="49%">
+
+The leg's own shoulder is glued too, but its lap hides most of it here. There is a `Joint` for each pair, best first:
+
+| Leg's face | Rail's face | `advice.rating` | `advice.reason` |
+| --- | --- | --- | --- |
+| `cheek_at_start` | `cheek_at_start` | GOOD | Both faces are long grain, which wood glue holds well. |
+| `shoulder_at_start` | `far_edge_at_start` | WEAK | At least one face is end grain, which soaks up glue and holds it poorly. |
+| `reference_edge_at_start` | `shoulder_at_start` | WEAK | At least one face is end grain, which soaks up glue and holds it poorly. |
+
+| `glue_advice` | Value |
+| --- | --- |
+| `rating` | GOOD |
+| `reason` | The long-grain faces hold this joint. Glue the end grain too, but it adds little. |
+
+The best pair decides, because that is what holds the joint. The shoulders are end grain against long grain, so they
+are weak, but they don't make the cheeks any worse.
+
+**Doesn't consider:** how big each pair of faces is, or whether a clamp can reach.
 
 </details>
 
@@ -506,6 +610,42 @@ picture is cut open there: 20 mm of the screw is in the leg, and the other 30 mm
 
 **Doesn't record:** the hole. Both boards keep their original shape, and the pilot hole is only in the
 instructions.
+
+</details>
+
+<details>
+<summary><b>Screw a half-lap as well</b></summary>
+
+This uses the same two boards as the glued half-lap above. The screw goes through the cheeks:
+
+```python
+from woodtorch import combine_glue_and_screws
+
+lap_screw = Screw(length=35, diameter=4).join(
+    lap_leg, "cheek_at_start", lap_rail, "cheek_at_start", at=(20, 20, 20)
+)
+advice = combine_glue_and_screws(glue_advice, [lap_screw.advice])
+```
+
+<img src="operations/lap-screw-before.svg" alt="A screw above the half-lap" width="49%">
+<img src="operations/lap-screw-after.svg" alt="The half-lap cut open to show the screw in both halves" width="49%">
+
+| `Joint` | Value |
+| --- | --- |
+| `kind` | `"screw"` |
+| `parts` | (`lap_leg`, `lap_rail`) |
+| `faces` | `('cheek_at_start', 'cheek_at_start')` |
+| `params`: x, y, z, length, diameter | `(20, 20, 20, 35, 4)` |
+| `advice.rating` | WEAK |
+| `advice.reason` | Less than half of the screw is in the second board, so it has little to grip. |
+
+Each board is only 20 mm thick at its lap, and WoodTorch measures that, not the whole 40 mm. A longer screw would come
+out of the other side, so a screw alone is always weak in a half-lap with equal halves. With the glue as well:
+
+| `advice` | Value |
+| --- | --- |
+| `rating` | GOOD |
+| `reason` | The glue holds this joint. The screws clamp it while the glue dries. |
 
 </details>
 

@@ -20,6 +20,7 @@ from woodtorch.guides.cards.need import Need
 from woodtorch.guides.colours import BRIGHT, BRIGHT_END, GLUE, HOLE, PALE, PALE_END, TAPE
 from woodtorch.guides.cut_guide import CutGuide
 from woodtorch.guides.drawing.axes import axes
+from woodtorch.guides.drawing.board_item import board_item
 from woodtorch.guides.drawing.hold_items import hold_items
 from woodtorch.guides.drawing.lean import lean
 from woodtorch.guides.drawing.piece_item import piece_item
@@ -65,6 +66,7 @@ __all__ = [
     "Setup",
     "Workshop",
     "axes",
+    "board_item",
     "bench_height",
     "hold_items",
     "lean",

@@ -3,6 +3,19 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## L-shaped boards are a board with laps (2027-01-01)
+
+- **Decision:** a `Board` keeps its five numbers, and `laps` lists the blocks missing from its ends. `cut_lap` removes one,
+  from any side, and records what is missing and not how it was cut. Faces beside a lap are in two parts, so every
+  face still has four sides.
+- **Why:** most boards are plain, and nothing changes for them. We first planned a lap as two saw cuts that meet. But there
+  are several ways to cut one, all finished with a chisel, and they all leave the same shape. Whoever plans the work
+  chooses a way from the list in [half-laps.md](half-laps.md).
+- **Glue:** every pair of faces that touches is glued, with a `Joint` for each. The best pair decides the rating, so a
+  half-lap's end-grain shoulders don't make its cheeks look weak.
+- **Left out:** laps in the middle of a board or in a sloping end, sawing through a board that has laps, how big each
+  glued face is, and anything in projects, instructions or the Studio, which refuse laps.
+
 ## Saws are ranked by how convenient they are (2026-12-31)
 
 - **Decision:** each saw scores each direction of cut in `convenience`: 3 for what it is made for, 2 for what it does well

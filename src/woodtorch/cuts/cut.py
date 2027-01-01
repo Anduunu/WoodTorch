@@ -3,12 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from woodtorch._tensors import Number
-
-_OPPOSITE = {
-    "start": "end", "end": "start",
-    "top": "bottom", "bottom": "top",
-    "reference_edge": "far_edge", "far_edge": "reference_edge",
-}
+from woodtorch.board import OPPOSITE
 
 DIRECTIONS = ("across", "along", "through")  # The values of ``Cut.direction``.
 
@@ -33,10 +28,10 @@ class Cut:
 
     def __post_init__(self) -> None:
         for name in (self.into, self.measured_from):
-            if name not in _OPPOSITE:
-                raise ValueError(f"Unknown face {name!r}. Choose from: {', '.join(_OPPOSITE)}")
-        if self.measured_from in (self.into, _OPPOSITE[self.into]):
-            others = ", ".join(name for name in _OPPOSITE if name not in (self.into, _OPPOSITE[self.into]))
+            if name not in OPPOSITE:
+                raise ValueError(f"Unknown face {name!r}. Choose from: {', '.join(OPPOSITE)}")
+        if self.measured_from in (self.into, OPPOSITE[self.into]):
+            others = ", ".join(name for name in OPPOSITE if name not in (self.into, OPPOSITE[self.into]))
             raise ValueError(
                 f"A cut into the {self.into} can't be measured from the {self.measured_from}, because that "
                 f"is how deep the saw goes, not where the line is. Measure from one of: {others}"

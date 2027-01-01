@@ -14,6 +14,7 @@ from woodtorch.connections import Glue, Joint, Screw, combine_glue_and_screws
 from woodtorch.cuts import Cut
 from woodtorch.holding import find_hold, nowhere_to_hold, ways_to_hold
 from woodtorch.placement import PlacedBoard, contacts
+from woodtorch.project._refuse_laps import _refuse_laps
 from woodtorch.project.held_together import held_together
 from woodtorch.project.name_together import name_together
 from woodtorch.project.point import Point
@@ -58,6 +59,7 @@ class Project:
         With ``count``, add that many alike, called "``name`` 1", "``name`` 2" and so on,
         and return a list. Give the whole list to ``cut``, which works out which to use.
         """
+        _refuse_laps(board)
         if count is None:
             names, boards = [name], [board]
         else:
@@ -224,6 +226,7 @@ class Project:
         rotation: torch.Tensor | None = None,
     ) -> None:
         """Say where a part goes in the finished piece."""
+        _refuse_laps(board)
         new = {name: PlacedBoard(board, position, rotation)}
         mirror, repeat = self._mirror, self._repeat
         if repeat is not None:
