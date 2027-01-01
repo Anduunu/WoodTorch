@@ -1,0 +1,37 @@
+# Runs every test. A pull request can hold anyone's code, so this can only read and has no secrets.
+# Each action is pinned to one exact commit, because a tag can be moved to different code.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      # First, because the usual PyTorch for Linux is several gigabytes.
+      - name: Install PyTorch for the processor only
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install WoodTorch
+        run: python -m pip install -r requirements.txt
+
+      - name: Run the tests
+        run: python -m pytest -rs
