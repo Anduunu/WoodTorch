@@ -12,6 +12,9 @@ English and give instructions you can follow at the bench.
 > first version of the Studio lets you do this without writing code.
 > CAD export of finished designs is planned.
 
+Most of WoodTorch's code is written with AI. I design it, test it and check the woodworking. If an instruction looks wrong, please tell me.
+[CONTRIBUTING.md](https://github.com/Anduunu/WoodTorch/blob/main/CONTRIBUTING.md) says how.
+
 ## Install
 
 WoodTorch needs Python 3.13 or newer:

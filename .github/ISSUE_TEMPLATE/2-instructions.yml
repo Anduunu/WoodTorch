@@ -1,0 +1,42 @@
+name: A problem with instructions
+description: A step that is wrong, confusing or unsafe.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If a step could hurt someone, please stop building.
+
+        **Issues are public.** Anyone can see what you write and add here, so check photos for faces, addresses and anything else private.
+  - type: input
+    id: step
+    attributes:
+      label: Which step?
+      description: Give its number and title, and what you are building.
+      placeholder: Step 4, "Cut the legs", of the two shelves
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What's wrong with it?
+      description: If you know what it should say, please tell me that too.
+    validations:
+      required: true
+  - type: dropdown
+    id: danger
+    attributes:
+      label: Could it hurt someone?
+      options:
+        - "Yes"
+        - "No"
+        - "I'm not sure"
+    validations:
+      required: true
+  - type: upload
+    id: files
+    attributes:
+      label: The booklet or a photo
+      description: Only if you're happy for anyone to see it. GitHub doesn't take web pages, so print the booklet to a PDF or put it in a .zip file.
+    validations:
+      required: false
+      accept: ".pdf,.zip,.png,.jpg,.jpeg,.webp"
