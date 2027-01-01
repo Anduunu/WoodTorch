@@ -40,6 +40,7 @@ _DRAWN = {
     "/api/tool-picture": ("image/svg+xml", lambda work, query: work.tool_picture(query.get("name", ""))),
     "/api/wood-picture": ("image/svg+xml", lambda work, query: work.board_picture(**_sizes(query))),
     "/api/screw-picture": ("image/svg+xml", lambda work, query: work.screw_picture(**_sizes(query))),
+    "/api/design-picture": ("image/svg+xml", lambda work, query: work.design_picture(query.get("key", ""))),
     "/api/mesh": ("application/octet-stream", lambda work, query: work.mesh(query.get("look", ""))),
 }
 
@@ -119,6 +120,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._refuse(HTTPStatus.NOT_FOUND, str(error))
         elif url.path == "/instructions" and workspace.booklet:
             self._send(workspace.booklet, "text/html; charset=utf-8", rules=_BOOKLET_RULES)
+        elif url.path == "/api/design" and (design := workspace.design_file):
+            self._send(design, "application/json")
         else:
             # This includes GET /mcp, which would ask for a stream that isn't needed.
             status = HTTPStatus.METHOD_NOT_ALLOWED if url.path == "/mcp" else HTTPStatus.NOT_FOUND

@@ -24,6 +24,8 @@
   <div class="row">
     <button id="undo" title="Undo the last change">Undo</button>
     <button id="redo" title="Put back what you undid">Redo</button>
+    <button id="load-design" data-tab="design" title="Choose an example design, or one of your own">Load design</button>
+    <button id="save-design" data-tab="design" title="Keep this design, so that you can load it again">Save design</button>
     <button id="start-again" data-tab="design" title="Take away the design and any sketches. Your room and workshop stay, and Undo brings it back.">Remove design</button>
     <button id="booklet" class="main">Make instructions</button>
   </div>
@@ -62,7 +64,8 @@
       <div id="details" class="details" hidden></div>
       <div data-tab="design">
         <div id="empty" class="empty" hidden>
-          <p>This is the corner of your room. Add what's in the way, then ask the helper for something to make.</p>
+          <p>This is the corner of your room. Add what's in the way, then load a design or ask the helper for something to make.</p>
+          <button id="load-first" class="main">Load a design</button>
           <button id="example">Try the example shelves</button>
         </div>
         <div id="ideas" class="ideas" role="group" aria-label="Rough sketches to choose from" hidden>
@@ -92,6 +95,21 @@
 
 </main>
 
+<dialog id="designs-box" class="picker" aria-labelledby="designs-box-title">
+  <div class="bar"><h2 id="designs-box-title">Load a design</h2><button id="designs-close">Close</button></div>
+  <p class="tips">It is made with the tools in your workshop. If you have a design now, Undo brings it back.</p>
+  <div class="shelves one"><div class="list" tabindex="-1"></div></div>
+  <input id="design-file" type="file" accept=".json" aria-label="Design file" hidden>
+</dialog>
+<dialog id="save-box" aria-labelledby="save-box-title">
+  <form id="save-form" method="dialog">
+    <h2 id="save-box-title">Save this design</h2>
+    <p class="tips">It goes in your personal designs, under “Load design”. To send it to someone, download it as a file.</p>
+    <label>What do you call it?<input id="save-name" maxlength="40" required></label>
+    <p id="save-problem" class="warn" role="alert" hidden></p>
+    <div class="row end"><button type="button" id="save-cancel">Cancel</button><button type="button" id="save-file">Download a file</button><button class="main" id="save-keep">Save</button></div>
+  </form>
+</dialog>
 <dialog id="tools-box" class="picker" aria-labelledby="tools-box-title">
   <div class="bar"><h2 id="tools-box-title">Which tools do you have?</h2><button class="main" data-close>Done</button></div>
   <p class="tips">Your designs and instructions use only what you choose here, so leave out anything you don't own.</p>

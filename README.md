@@ -100,6 +100,25 @@ with project.repeated(5, by=(0, 0, 340)):  # Each is 340 mm above the last.
 
 See [examples/tall_shelves.py](https://github.com/Anduunu/WoodTorch/blob/main/examples/tall_shelves.py) for the rest of it.
 
+### Saving and loading designs
+
+A design can be saved as a file, to keep or to share. It is plain data (JSON), not Python, so loading
+one from someone else never runs any code. Its named sizes work like the inputs of a function: change
+`width`, and formulas work out the rest. The file doesn't say which tools to use, so each person makes it with their own:
+
+```python
+from pathlib import Path
+from woodtorch import Toolbox, build_project, plan_text, read_plan
+
+plan = read_plan(Path("src/woodtorch_studio/example_designs/shoe_rack.json").read_text(encoding="utf-8"))
+plan["sizes"]["width"] = 750
+Path("wide_shoe_rack.json").write_text(plan_text(plan), encoding="utf-8")
+project = build_project(plan, toolbox=Toolbox())  # Your own tools go here.
+```
+
+[examples/save_and_load.py](https://github.com/Anduunu/WoodTorch/blob/main/examples/save_and_load.py) does
+this and then makes the instructions. A `Project` written in Python can't be saved as a file yet.
+
 ## The Studio
 
 The Studio is a page in your browser for designing without code. Everything runs on
@@ -125,8 +144,14 @@ python -m woodtorch_studio
 - **Your wood and screws:** each size has a card that says how many you have and how many your design uses.
   Add common sizes from pictures, or type in your own. Anything you don't have but can buy
   is dotted. Your instructions then list what to take from your workshop and what to buy.
+- **Loading a design:** you needn't start from scratch. "Load design" shows pictures of example designs and your
+  personal ones. Choose one, and it is made with your own tools and wood, so you can change its sizes or go straight
+  to "Make instructions". "Save design" adds yours to your personal designs, or downloads it as a file to send to someone.
+  Those are only on your computer, in the `personal_designs` folder beside the rest of your work.
 - **Asking first:** if a design needs something that isn't in your workshop, a card beside the sketch
   asks whether to add it. If you say no, your helper changes the design.
+
+To start with a design from a file, add `--open` and its name. It replaces the one you had.
 
 The page opens straight away and shows what is loading. Loading PyTorch can take up to a
 minute after your computer starts.

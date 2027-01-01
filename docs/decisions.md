@@ -3,6 +3,19 @@
 A short record of how WoodTorch is developing: what we decided, why, and what we
 left out. Newest first.
 
+## A saved design is only a plan (2027-01-01)
+
+- **Decision:** "Load design" in the Studio shows pictures of example and personal designs, so that nobody has to start from
+  scratch. "Save design" adds to the personal ones, or downloads a file. Each is a plan, as JSON, which `plan_text` and `read_plan` write
+  and read in Python. It has no tools, room or position, so it is made with the workshop of whoever opens it.
+- **Folders:** examples are shipped in `example_designs`. Personal designs are saved in `personal_designs`, beside the person's work
+  and outside the repo, so that they are never published by accident.
+- **Why:** the plan already holds the whole design, with sizes that can be changed. Python functions would do too, but
+  opening one from a stranger could run anything.
+- **Also:** older work saved by the Studio, such as a backup of `workspace.json`, can be opened with "From a file". Only its design is used.
+- **Left out:** letting AIs load designs, saving a `Project` that was written in Python, and a version number
+  in the file, until the plan's fields change.
+
 ## L-shaped boards are a board with laps (2027-01-01)
 
 - **Decision:** a `Board` keeps its five numbers, and `laps` lists the blocks missing from its ends. A `Cut` with a `depth`

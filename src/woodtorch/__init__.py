@@ -7,7 +7,7 @@ from woodtorch.instructions import instructions_html, save_instructions
 from woodtorch.needs import Missing, Supplies, missing_tools
 from woodtorch.operation import Operation
 from woodtorch.placement import Face, PlacedBoard, contacts, rotation, touching
-from woodtorch.plan import build_project, evaluate
+from woodtorch.plan import build_project, evaluate, plan_text, read_plan
 from woodtorch.project import Project
 from woodtorch.tools import BandSaw, Clamp, FoldingWorkbench, QuickClamp, Saw, Table, TenonSaw, Tool, Toolbox, Workbench, rank_saws
 from woodtorch.wood import Pine, WhiteOak, Wood
@@ -57,7 +57,9 @@ __all__ = [
     "instructions_html",
     "missing_tools",
     "overlap",
+    "plan_text",
     "rank_saws",
+    "read_plan",
     "rotation",
     "save_instructions",
     "stand",

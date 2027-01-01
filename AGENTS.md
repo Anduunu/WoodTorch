@@ -20,7 +20,7 @@ along or through the thickness of a board, described by a `Cut`, and ones that s
 touch), `Glue` and `Screw` (joints with advice), `Project` (records the steps)
 and `save_instructions` (a picture-led booklet). `Room` and its shapes describe the
 space, and `clashes` finds boards that pass through it or each other. `build_project`
-makes a project from plain data, and `edit_plan` changes part of that data. `missing_tools`
+makes a project from plain data, and `edit_plan` changes part of that data. `plan_text` and `read_plan` save and load it as a file. `missing_tools`
 says what a project needs that its toolbox lacks, and `Supplies` what someone needn't buy.
 `arrange` finds a place for everything in a workshop. The Studio is a first version of a page for
 beginners.
@@ -82,6 +82,8 @@ needs.
 - **Room:** one corner of a room, with thick walls that a `Space`, such as an alcove, can
   be cut into. `Box`, `Cylinder` and `Slope` are things in the way.
 - **Plan:** a project as JSON-friendly data. Numbers may be formulas of named sizes.
+- **Saved design:** a file with only a plan in it. It never says which tools, room or workshop to use, because those belong to
+  whoever opens it. A `Project` can't be turned back into a plan yet.
 
 ## Studio
 
@@ -105,6 +107,12 @@ tools. Its tests are in `tests/studio`.
   `studio.js` works out the same places while something is dragged. Change both together.
 - Every place is saved, so that nothing moves unless the person moves it. Moving things must
   never change the instructions.
+- "Load design" lists "Example designs", which are plans in `example_designs`, and "Personal designs", which are in the
+  `personal_designs` folder beside the person's work. Keep those names alike. The examples are shipped to everyone, so never put
+  personal designs there, and never save to it. Each new example must have no problems, advice or tips. `keep_design` adds to the list,
+  and `save_design` is different: AIs use it to change the design in the room.
+- `open_design` and `design_file` open and save a design as a file. A loaded or opened design stands against the back wall, because
+  a plan doesn't say where it goes. Only the person can load one, because it replaces their design.
 - Wood, screws and clamps say how many the person has (`have`). For wood and screws, 0 means that they can buy it, and it is drawn dotted.
 - Tools for jobs in `NOT_USED_YET`, such as the band saw, are drawn in the workshop but are never chosen for a
   design, because no guide explains them yet.
@@ -268,7 +276,7 @@ Keep the tests quick, because they must run on slow computers. Drawing is the sl
 - After changing drawings, open the page and look at it. Tests can't tell whether
   a drawing is clear.
 - `examples/shelves.py` shows every working feature but repeated rows, which are in
-  `examples/tall_shelves.py`. Keep them running, and extend them when a feature is added.
+  `examples/tall_shelves.py`, and saved designs, which are in `examples/save_and_load.py`. Keep them running, and extend them when a feature is added.
 - Setup and the test command are in [README.md](README.md). Dependencies are
   declared in `pyproject.toml`.
 - Ask before adding a runtime dependency.

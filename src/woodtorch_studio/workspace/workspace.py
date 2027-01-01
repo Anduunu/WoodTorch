@@ -14,11 +14,11 @@ from woodtorch import render, workshop
 from woodtorch.cad import write_triangles
 from woodtorch.clamping import MOST_AT_ONCE
 from woodtorch.connections import Suitability
-from woodtorch.guides import Workshop, piece_item, shortened, tool_item
+from woodtorch.guides import Workshop, board_item, piece_item, shortened, tool_item
 from woodtorch.instructions import instructions_html
 from woodtorch.mesh import vector
 from woodtorch.needs import missing_tools, screws_needed
-from woodtorch.plan import build_project, can_edit, edit_plan, plan_sizes
+from woodtorch.plan import build_project, can_edit, edit_plan, plan_sizes, plan_text, read_plan
 from woodtorch.project import Project
 from woodtorch.render import WHITE, Item, Scene
 from woodtorch.tools import TenonSaw
@@ -35,6 +35,7 @@ from woodtorch_studio.workspace._mm import _mm
 from woodtorch_studio.workspace._new_state import _new_state
 from woodtorch_studio.workspace._note import _note
 from woodtorch_studio.workspace._save import _save
+from woodtorch_studio.workspace._saved_designs import _SavedDesigns
 from woodtorch_studio.workspace._shape_solid import _shape_solid
 from woodtorch_studio.workspace._tool_look import _tool_look
 from woodtorch_studio.workspace._way_out import _way_out
@@ -78,6 +79,7 @@ class Workspace:
         self._redo: list[dict] = []
         self._project: tuple[str, Project | None] = ("", None)
         self._draft: tuple[dict, tuple] | None = None  # A plan that was refused, and what it was to replace.
+        self._designs = _SavedDesigns(self.folder / "personal_designs")
         self._booklet = {"state": "none", "key": "", "html": "", "message": ""}
         self.version = 1
         self._state = _new_state()
@@ -867,6 +869,77 @@ class Workspace:
             return self._summary("Added the example.")
 
     @_action(
+        "Open a design from a file, replacing the one in the room. It is made with the tools in their own workshop.",
+        {"text": _note({"type": "string"}, "What is in the file")}, ("text",), for_ai=False,
+    )
+    def open_design(self, text: str) -> str:
+        try:
+            plan = read_plan(text)
+        except ValueError as error:
+            raise ValueError(f"This design can't be opened. {error}") from error
+        return self._open(plan)
+
+    @_action(
+        "Load an example or personal design, replacing the one in the room. It is made with the tools in their own workshop.",
+        {"key": {"type": "string"}}, ("key",), for_ai=False,
+    )
+    def load_design(self, key: str) -> str:
+        with self._lock:
+            return self._open(copy.deepcopy(self._designs.find(key)))
+
+    @_action(
+        "Add the design to the person's own designs.",
+        {"name": _NAME, "replace": _note({"type": "boolean"}, "True to replace a personal design that has the same name")},
+        ("name",), for_ai=False,
+    )
+    def keep_design(self, name: str, replace: bool = False) -> str:
+        with self._lock:
+            state, name = self._copy(), name.strip()
+            if state["plan"] is None:
+                raise ValueError("There is no design to save yet")
+            if self._designs.called(name) and not replace:
+                raise ValueError(f"You already have a personal design called {name!r}. Give this one another name, or replace that one")
+            if not self._designs.called(name) and sum(map(self._designs.is_personal, self._designs.plans)) >= MOST_THINGS:
+                raise ValueError("You have too many personal designs. Delete one first")
+            renamed = state["plan"]["name"] != name
+            state["plan"]["name"] = name
+            self._designs.save(copy.deepcopy(state["plan"]))
+            if renamed:
+                self._commit(state)
+            else:
+                self._tell()
+            return f"Saved {name!r}."
+
+    @_action("Delete one of the person's own designs. This can't be undone.", {"key": {"type": "string"}}, ("key",), for_ai=False)
+    def delete_saved(self, key: str) -> str:
+        with self._lock:
+            self._designs.delete(key)
+            self._tell()
+            return "Deleted it."
+
+    def _open(self, plan: dict) -> str:
+        """Put a design from elsewhere in the room."""
+        with self._lock:
+            state = self._copy()
+            state["plan"] = plan
+            try:
+                low, high = _bounds(self._make_project(state).parts)
+            except ValueError as error:
+                raise ValueError(f"This design can't be opened. {error}") from error
+            # Files don't say where a design stands, because everyone's room is different. Start in the middle
+            # of the back wall, or further left if it is too wide for that.
+            room = state["room"]
+            state["stand"] = {
+                "middle": min(room["width"] / 2, room["width"] - (high[0] - low[0]) / 2),
+                "back": room["depth"], "bottom": 0.0, "turn": 0.0,
+            }
+            state["ideas"], state["picked"] = [], ""
+            state["refused"] = []  # They said no to things for the last design.
+            self._commit(state)
+            self._draft = None
+            return self._summary(f"Opened {state['plan']['name']!r}.")
+
+    @_action(
         "Say whether designs may use only the wood and screws that the person already has. Turn it on if they ask for "
         "that, and off if they say that they can buy more.",
         {"on": {"type": "boolean"}}, ("on",),
@@ -1172,6 +1245,15 @@ class Workspace:
             "screws", (json.dumps([sizes[name] for name in names]).encode(),), lambda: Item(workshop.screws_at_rest(**sizes, count=7)),
         )
 
+    def design_picture(self, key: str) -> str:
+        """Draw a design that could be loaded."""
+        with self._lock:
+            plan = self._designs.find(key)
+        return self._picture(
+            plan["name"], (b"design", plan_text(plan).encode()),
+            lambda: [board_item(part) for part in build_project(plan).parts.values()],
+        )
+
     def mesh(self, look: str) -> bytes:
         """The triangles of something in the workshop, for the page. See ``scene.mesh_bytes``."""
         with self._lock:
@@ -1181,14 +1263,15 @@ class Workspace:
             raise ValueError("That isn't in the workshop any more")
         return scene.mesh_bytes(found.mesh())
 
-    def _picture(self, label: str, made_from: tuple[bytes, ...], item: Callable[[], Item]) -> str:
+    def _picture(self, label: str, made_from: tuple[bytes, ...], item: Callable[[], Item | list[Item]]) -> str:
         """Draw something small. That is slow, so keep it until what it's made from changes."""
         parts = (label.encode(), repr(PICTURE).encode(), *made_from, _STYLE)
         key = hashlib.sha256(b"".join(hashlib.sha256(part).digest() for part in parts)).hexdigest()[:32]
         path = self.folder / "pictures" / f"{key}.svg"
         with self._picture_lock:
             if not path.exists():
-                picture = Scene([item()]).svg(*PICTURE, label, margin=8, background=WHITE, smallest=30)
+                items = item()
+                picture = Scene(items if isinstance(items, list) else [items]).svg(*PICTURE, label, margin=8, background=WHITE, smallest=30)
                 _save(path, picture.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ', 1))
             return path.read_text(encoding="utf-8")
 
@@ -1228,6 +1311,12 @@ class Workspace:
     def booklet(self) -> str:
         return self._booklet["html"]
 
+    @property
+    def design_file(self) -> str:
+        """The design as a file to keep or share, which ``open_design`` opens. Empty without a design."""
+        plan = self._state["plan"]
+        return "" if plan is None else plan_text(plan)
+
     def view(self) -> dict:
         """Everything the page shows."""
         with self._lock:
@@ -1259,6 +1348,12 @@ class Workspace:
                     {"name": idea["name"], "about": idea["about"], **scene.idea_outline(idea)} for idea in state["ideas"]
                 ],
                 "picked": state["picked"],
+                "designs": [
+                    # ``look`` changes when its picture would.
+                    {"key": key, "name": plan["name"], "personal": self._designs.is_personal(key), "look": hashlib.sha256(plan_text(plan).encode()).hexdigest()[:12]}
+                    for key, plan in self._designs.plans.items()
+                ],
+                "personal_folder": str(self._designs.folder),
                 "problems": built.problems, "to_do": built.to_do, "advice": built.advice,
                 "missing": [{"text": str(one), "tools": one.tools} for one in built.missing],
                 "asks": built.asks, "only_theirs": state["only_theirs"], "workshop": self._workshop_view(state), "uses": built.matched.uses,

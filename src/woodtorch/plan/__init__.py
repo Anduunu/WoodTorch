@@ -12,6 +12,8 @@ from woodtorch.plan.editing.lists import PLAN_LISTS
 from woodtorch.plan.formulas.evaluate import evaluate
 from woodtorch.plan.formulas.functions import FUNCTIONS
 from woodtorch.plan.reading.plan_sizes import plan_sizes
+from woodtorch.plan.reading.plan_text import plan_text
+from woodtorch.plan.reading.read_plan import read_plan
 
 __all__ = [
     "FUNCTIONS",
@@ -22,4 +24,6 @@ __all__ = [
     "edit_plan",
     "evaluate",
     "plan_sizes",
+    "plan_text",
+    "read_plan",
 ]

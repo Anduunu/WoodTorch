@@ -6,10 +6,11 @@ from pathlib import Path
 import pytest
 import torch
 from shelves import build
+from tall_shelves import build as build_tall
 
 import woodtorch
 from woodtorch import build_project
-from woodtorch_studio import EXAMPLE
+from woodtorch_studio import EXAMPLE, EXAMPLE_DESIGNS
 
 
 @pytest.fixture
@@ -29,6 +30,14 @@ def test_example_plan_matches_the_python_example(plan):
             assert (a.a, a.b) == (b.a, b.b)
             for one, other in zip(a.joints, b.joints):
                 torch.testing.assert_close(one.params, other.params)
+
+
+def test_the_example_tall_shelves_match_the_python_example():
+    plan = json.loads(next(path for path in EXAMPLE_DESIGNS if path.stem == "tall_shelves").read_text(encoding="utf-8"))
+    ours, theirs = build_project(plan), build_tall()
+    assert set(ours.parts) == set(theirs.parts) and len(ours.steps) == len(theirs.steps)
+    for name, part in theirs.parts.items():
+        torch.testing.assert_close(ours.parts[name].corners, part.corners)
 
 
 def test_changing_one_size_changes_the_rest(plan):

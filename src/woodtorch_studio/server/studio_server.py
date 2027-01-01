@@ -34,10 +34,14 @@ class StudioServer(ThreadingHTTPServer):
         self.transcript: list[dict] = []
         self.talking = threading.Lock()
 
-    def load(self, folder: Path, workshop: Path | None = None) -> None:
-        """Load the slow packages and open the saved work, saying how it is going."""
+    def load(self, folder: Path, workshop: Path | None = None, design: Path | None = None) -> None:
+        """Load the slow packages and open the saved work, saying how it is going. ``design`` is a
+        saved design to open in it."""
         def open_work() -> None:
-            self.workspace = import_module("woodtorch_studio.workspace").Workspace(folder, workshop)
+            workspace = import_module("woodtorch_studio.workspace").Workspace(folder, workshop)
+            if design is not None:
+                workspace.do("open_design", {"text": design.read_text(encoding="utf-8")})
+            self.workspace = workspace
 
         steps = {
             "PyTorch, for the maths": lambda: import_module("torch"),

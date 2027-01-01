@@ -873,7 +873,7 @@ function show(next) {
   showThings();
   showProblems();
   showBooklet();
-  showStartAgain();
+  showDesignButtons();
   showWorkshop();
   showAsks();
   redraw();
@@ -928,9 +928,12 @@ function haveTool(kind, className = "") {
     `I have ${owned ? "another" : some(kind)} ${kind}`);
 }
 
-function showStartAgain() {
+function showDesignButtons() {
   // The helper could put back a design that was removed while it was working.
-  $("start-again").disabled = (ready && busy()) || (!view.design && !view.ideas.length);
+  const working = ready && busy();
+  $("start-again").disabled = working || (!view.design && !view.ideas.length);
+  $("load-design").disabled = $("load-first").disabled = working;
+  $("save-design").disabled = !view.design;
 }
 
 /** Load pictures of wood and tools one at a time, because browsers allow only a few requests at once and
@@ -990,6 +993,7 @@ function openPicker(name, layOut) {
 function showPickers() {
   const focused = document.activeElement?.dataset?.does;
   if ($("tools-box").open) showTools();
+  if ($("designs-box").open) showDesigns();
   for (const name of ["wood", "screws"]) if ($(`${name}-box`).open) showSupplies(name);
   // Buttons are made again, so remember which one had the keyboard.
   if (focused && document.activeElement?.dataset?.does !== focused) document.querySelector(`[data-does="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
@@ -1245,6 +1249,85 @@ function showTab() {
 }
 addEventListener("hashchange", showTab);
 
+// Loading and saving designs.
+
+let designsShown = "";
+function openDesigns() {
+  designsShown = "";
+  $("designs-box").showModal();
+  showDesigns();
+}
+/** Close the box and look at the design, if it was loaded. */
+async function loadWith(name, args) {
+  if (!await act(name, args)) return;
+  $("designs-box").close();
+  choose({ type: "wood" });
+  look("corner");
+}
+function designCard({ key, name, look: looks, personal }) {
+  const { card: whole, state } = card(name, `/api/design-picture?key=${encodeURIComponent(key)}&look=${looks}`, "");
+  whole.classList.add("owned"); // Dotted cards are for things that they don't have.
+  let sure = false; // Deleting can't be undone, so it takes two presses.
+  state.append(make("div", { className: "row" },
+    make("button", { className: "main", ariaLabel: `Load ${name}`, onclick: () => loadWith("load_design", { key }) }, "Load"),
+    personal ? make("button", { className: "plain", ariaLabel: `Delete ${name}`, onclick: ({ target }) => {
+      if (sure) { act("delete_saved", { key }); return; }
+      sure = true;
+      target.textContent = target.ariaLabel = `Delete for good?`;
+    } }, "Delete") : null));
+  return whole;
+}
+function showDesigns() {
+  const now = JSON.stringify(view.designs);
+  if (now === designsShown) return; // So that pictures don't flicker.
+  designsShown = now;
+  const section = (title, about, ...cards) => make("section", { ariaLabel: title }, make("h3", {}, title), make("p", { className: "tips" }, about), make("div", { className: "tools" }, ...cards));
+  const mine = view.designs.filter((one) => one.personal);
+  const personal = section("Personal designs", `${mine.length ? "" : "Nothing yet. “Save design” adds the one you are working on. "}Kept only on your computer, in ${view.personal_folder}`, ...mine.map(designCard),
+    make("button", { className: "tool other", onclick: () => $("design-file").click() }, make("b", {}, "From a file…"), make("span", {}, "Such as one that someone sent you.")));
+  const examples = section("Example designs", "Load one as it is, then change its sizes to suit you.", ...view.designs.filter((one) => !one.personal).map(designCard));
+  $("designs-box").querySelector(".list").replaceChildren(...(mine.length ? [personal, examples] : [examples, personal]));
+  loadPictures();
+}
+for (const id of ["load-design", "load-first"]) $(id).addEventListener("click", openDesigns);
+$("designs-close").addEventListener("click", () => $("designs-box").close());
+$("design-file").addEventListener("change", async ({ target }) => {
+  const [file] = target.files;
+  if (!file) return;
+  const text = await file.text();
+  target.value = ""; // So that the same file can be opened again.
+  loadWith("open_design", { text });
+});
+
+/** Say when saving would replace something. */
+const replaces = () => view.designs.some((one) => one.personal && one.name === $("save-name").value.trim());
+const nameSave = () => { $("save-keep").textContent = replaces() ? "Replace the saved one" : "Save"; $("save-problem").hidden = true; };
+$("save-name").addEventListener("input", nameSave);
+$("save-design").addEventListener("click", () => {
+  $("save-name").value = view.design.name.slice(0, 40);
+  nameSave();
+  $("save-box").showModal();
+  $("save-name").select();
+});
+$("save-cancel").addEventListener("click", () => $("save-box").close());
+$("save-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    show(await send("/api/do", { name: "keep_design", arguments: { name: $("save-name").value, replace: replaces() } }));
+    $("save-box").close();
+    $("save-design").textContent = "Saved ✓";
+    setTimeout(() => { $("save-design").textContent = "Save design"; }, 2500);
+  } catch (error) {
+    $("save-problem").textContent = error instanceof TypeError ? "Can't reach WoodTorch. Is it still running?" : error.message;
+    $("save-problem").hidden = false;
+  }
+});
+$("save-file").addEventListener("click", () => {
+  const name = view.design.name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase();
+  make("a", { href: "/api/design", download: `${name || "design"}.json` }).click();
+  $("save-box").close();
+});
+
 // Describing wood of any size.
 
 let woodNamed = false; // Whether the person has typed a name of their own.
@@ -1390,7 +1473,7 @@ async function ask(message, making = false) {
   button.disabled = $("new-chat").disabled = true;
   showIdeas();
   showAsks();
-  showStartAgain();
+  showDesignButtons();
   say("you", message);
   const doing = say("doing", "Thinking…");
   let bubble = null;
@@ -1428,7 +1511,7 @@ async function ask(message, making = false) {
     $("words").focus();
     showIdeas();
     showAsks();
-    showStartAgain();
+    showDesignButtons();
   }
 }
 $("words").addEventListener("keydown", (event) => {

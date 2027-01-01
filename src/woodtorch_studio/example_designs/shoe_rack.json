@@ -1,0 +1,62 @@
+{
+  "name": "Shoe rack",
+  "sizes": {
+    "width": 600,
+    "height": 380,
+    "lower_tier_height": 140,
+    "gap": 8,
+    "thickness": 19.05,
+    "batten": 38.1,
+    "slat": 88.9,
+    "depth": "3 * slat + 2 * gap",
+    "inside": "width - 2 * thickness",
+    "upper_rail_top": "height - thickness",
+    "lower_rail_top": "lower_tier_height - thickness",
+    "front_screw": "batten / 2",
+    "back_screw": "depth - batten / 2",
+    "left_screw": "1.5 * thickness",
+    "right_screw": "width - 1.5 * thickness"
+  },
+  "boards": [
+    {"name": "1x2", "length": 2400, "width": "batten", "thickness": "thickness", "wood": "pine", "count": 2},
+    {"name": "1x4", "length": 2400, "width": "slat", "thickness": "thickness", "wood": "pine", "count": 2}
+  ],
+  "cuts": [
+    {"board": "1x2", "piece": "leg", "length": "height", "times": 4},
+    {"board": "1x2", "piece": "rail", "length": "depth", "times": 4},
+    {"board": "1x4", "piece": "slat", "length": "inside", "times": 6}
+  ],
+  "mirror": {"side": "left", "other_side": "right", "axis": "x", "at": "width / 2"},
+  "parts": [
+    {"name": "left front leg", "piece": "leg", "position": ["thickness", 0, 0], "turns": [["y", -90]], "mirrored": true},
+    {"name": "left back leg", "piece": "leg", "position": ["thickness", "depth - batten", 0], "turns": [["y", -90]], "mirrored": true},
+    {"name": "left lower rail", "piece": "rail", "position": ["thickness", 0, "lower_rail_top - batten"], "turns": [["x", 90], ["z", 90]], "mirrored": true},
+    {"name": "left upper rail", "piece": "rail", "position": ["thickness", 0, "upper_rail_top - batten"], "turns": [["x", 90], ["z", 90]], "mirrored": true},
+    {"name": "lower slat 1", "piece": "slat", "position": ["thickness", 0, "lower_rail_top"], "repeat": {"times": 3, "by": [0, "slat + gap", 0]}},
+    {"name": "upper slat 1", "piece": "slat", "position": ["thickness", 0, "upper_rail_top"], "repeat": {"times": 3, "by": [0, "slat + gap", 0]}}
+  ],
+  "joins": [
+    {
+      "section": "Make the two ends", "a": "left front leg", "b": ["left lower rail", "left upper rail"], "mirrored": true,
+      "glue": true, "screw": {"length": 30, "diameter": 4},
+      "at": [["thickness", "front_screw", "lower_rail_top - batten / 2"], ["thickness", "front_screw", "upper_rail_top - batten / 2"]]
+    },
+    {
+      "section": "Make the two ends", "a": "left back leg", "b": ["left lower rail", "left upper rail"], "mirrored": true,
+      "glue": true, "screw": {"length": 30, "diameter": 4},
+      "at": [["thickness", "back_screw", "lower_rail_top - batten / 2"], ["thickness", "back_screw", "upper_rail_top - batten / 2"]]
+    },
+    {
+      "section": "Add the lower slats", "a": "lower slat 1", "b": ["left lower rail", "right lower rail"],
+      "screw": {"length": 40, "diameter": 4},
+      "at": [["left_screw", "slat / 2", "lower_rail_top"], ["right_screw", "slat / 2", "lower_rail_top"]],
+      "repeat": {"times": 3, "by": [0, "slat + gap", 0]}
+    },
+    {
+      "section": "Add the upper slats", "a": "upper slat 1", "b": ["left upper rail", "right upper rail"],
+      "screw": {"length": 40, "diameter": 4},
+      "at": [["left_screw", "slat / 2", "upper_rail_top"], ["right_screw", "slat / 2", "upper_rail_top"]],
+      "repeat": {"times": 3, "by": [0, "slat + gap", 0]}
+    }
+  ]
+}
