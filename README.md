@@ -247,3 +247,6 @@ python -m pytest tests/test_needs.py
 ## License
 
 [MIT](https://github.com/Anduunu/WoodTorch/blob/main/LICENSE)
+
+WoodTorch is an independent project. It isn't affiliated with or endorsed by the PyTorch Foundation. PyTorch is a registered
+trademark of the Linux Foundation.
